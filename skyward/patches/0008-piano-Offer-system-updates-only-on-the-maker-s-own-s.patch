@@ -1,0 +1,47 @@
+From 9ba837590e77dfd79f851c97335ab87befb97240 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 11:26:18 +0800
+Subject: [PATCH] piano: Offer system updates only on the maker's own system
+
+A custom ROM may carry some of HyperOS's properties for Xiaomi's apps,
+such as ro.product.mod_device, and the update server would then offer it
+HyperOS in its place. Ask the server only when the installed system names
+the maker's version in the device's os_version_prop.
+---
+ crates/skyward/src/ui.rs | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/crates/skyward/src/ui.rs b/crates/skyward/src/ui.rs
+index 36efdd3..80a635a 100644
+--- a/crates/skyward/src/ui.rs
++++ b/crates/skyward/src/ui.rs
+@@ -1187,6 +1187,16 @@ fn wlan_worker(w: &Option<wlan::Worker>) -> Result<&wlan::Worker> {
+ }
+ 
+ /// The installed system, as the update server is told of it.
++/// Whether the installed system is the maker's own, the one its update
++/// server knows. A custom ROM may carry some of the maker's properties for
++/// the maker's apps, but not the one that names the maker's version, and the
++/// server would offer it the maker's system in its place.
++fn makers_system(cfg: &DeviceConfig, info: &skyward_info::DeviceInfo) -> bool {
++    info.slot
++        .and_then(|slot| skyward_info::installed_props(slot).ok())
++        .is_some_and(|props| props.get(&cfg.device.os_version_prop).is_some_and(|v| !v.trim().is_empty()))
++}
++
+ fn installed(cfg: &DeviceConfig, info: &skyward_info::DeviceInfo) -> Result<Installed> {
+     let slot = info.slot.context("only an A/B phone is updated")?;
+     let props = skyward_info::installed_props(slot)?;
+@@ -1797,7 +1807,7 @@ impl<'a> Pages<'a> {
+             }
+         }
+         self.scanned_at = Instant::now();
+-        self.app.state.update_server = cfg.update.is_some();
++        self.app.state.update_server = cfg.update.is_some() && makers_system(cfg, &self.info);
+         self.drive_at = Instant::now();
+         Ok(())
+     }
+-- 
+2.54.0 (Apple Git-157)
+
