@@ -27,6 +27,10 @@ CONFIG=$HERE/piano.toml
 # Xiaomi's touch launcher, the same file HyperOS installs as
 # /odm/bin/touch_report_debug and the TWRP tree carries.
 TOUCH_REPORT=$HERE/../recovery/root/vendor/bin/touch_report
+# Its libraries, as Global OS4.0.1.0 installs them in /odm/lib64. The
+# installed odm is mounted over /odm and its own copies are used; these
+# keep touch working when no system is installed.
+TOUCH_LIBS=$HERE/../recovery/root/odm/lib64
 
 : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the Android NDK r29}"
 command -v cargo-ndk >/dev/null || { echo "cargo-ndk is missing: cargo install cargo-ndk" >&2; exit 1; }
@@ -57,6 +61,10 @@ if [ ! -f "$STOCK" ]; then
 fi
 
 IMG=$OUT/skyward-${TAG#v}-$RELEASE-ALXP-piano.img
+libs=()
+for lib in libtouchreport libtouchreport_alg libtouchreport_hal libtouchreport_sensor libtensorflowlite_touch_c; do
+    libs+=(--file "odm/lib64/$lib.so=$TOUCH_LIBS/$lib.so")
+done
 "$PACK" recovery \
     --stock "$STOCK" \
     --no-kernel \
@@ -67,6 +75,7 @@ IMG=$OUT/skyward-${TAG#v}-$RELEASE-ALXP-piano.img
     --mono resources/fonts/KirkMono-Regular.ttf \
     --mono-license resources/fonts/KirkMono-OFL.txt \
     --file system/bin/touch_report="$TOUCH_REPORT" \
+    "${libs[@]}" \
     --out "$IMG"
 "$PACK" list "$IMG" > "$OUT/contents.txt"
 head -3 "$OUT/contents.txt"

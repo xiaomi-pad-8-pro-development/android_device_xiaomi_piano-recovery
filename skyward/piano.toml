@@ -41,7 +41,9 @@ partition = "modem"
 # turns into touches with libtouchreport from odm (HyperOS and the piano
 # trees of custom ROMs both install it). HyperOS also installs the launcher,
 # as /odm/bin/touch_report_debug, and custom ROMs leave it out, so the image
-# carries the same launcher (build.sh) and touch works on either. It starts
+# carries the same launcher (build.sh) and touch works on either. The image
+# also carries the libraries under /odm, which the installed odm mounts
+# over, for when no system is installed. It starts
 # first: a one-shot service that fails stops the services after it.
 [[service]]
 path = "/system/bin/touch_report"
