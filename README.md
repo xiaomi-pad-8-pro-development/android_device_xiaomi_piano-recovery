@@ -1,12 +1,36 @@
 # Recovery for the Xiaomi Pad 8 Pro (piano)
 
-One tree for **TWRP**, **YARP** (TWRP 16 with the new GUI2),
-**OrangeFox** R12 and **Skyward** (a recovery written in Rust, in
-[`skyward/`](skyward/)).
+One tree, four recoveries, all in landscape, for HyperOS 3, HyperOS 4 and
+AOSP ROMs built on that firmware.
 
-Tested on HyperOS 4 with TWRP: touch, PIN decryption, firmware and
-ROM zips, charging, backups and settings that survive a reboot. AOSP ROMs
-built on either firmware use the same secure stack as the firmware itself.
+| Recovery | What it is | Pick it if |
+|---|---|---|
+| **TWRP** | Classic TWRP 16 | You want the one everyone knows. Tested most. |
+| **YARP** | TWRP 16 with the new GUI2 | You want TWRP with a newer look. |
+| **OrangeFox** | OrangeFox R12 | You like OrangeFox's tools and themes. |
+| **Skyward** | A recovery written in Rust | You want something small and fast. New, still in testing. |
+
+Tested with TWRP on HyperOS 4: touch, PIN decryption, firmware and ROM
+zips, charging, backups and settings that survive a reboot. On EvolutionX:
+touch and decryption.
+
+## Install
+
+From the bootloader, after backing up anything you care about:
+
+```
+fastboot flash recovery_a recovery.img
+fastboot flash recovery_b recovery.img
+fastboot reboot recovery
+```
+
+None of them carry a kernel: they boot with the installed ROM's kernel, so
+the touch and charging modules they load always match it. For the same
+reason they cannot be started with `fastboot boot`.
+
+TWRP starts on US Central time; set yours once in Settings → Time zone.
+
+## How decryption works
 
 ```mermaid
 flowchart LR
@@ -18,13 +42,38 @@ flowchart LR
     V[vendor_dlkm] -->|touch, ADSP| UI((touch, charging))
 ```
 
+TWRP, YARP and OrangeFox carry the stock secure programs in their ramdisk,
+a HyperOS 3 and a HyperOS 4 set, and `piano-setup.sh` picks the one that
+matches the installed odm. It reads the installed ROM's version and patch
+levels before KeyMint starts, so KeyMint never upgrades the ROM's keys.
+Skyward carries none: it runs the installed ROM's own.
+
+## Layout
+
+```
+BoardConfig.mk device.mk ...      TWRP, YARP and OrangeFox device files
+recovery.fstab
+recovery/root/                    their ramdisk: our scripts and rc files,
+                                  and the stock files listed below
+proprietary-files.txt             the stock files, and where each one goes
+proprietary-files.sha1            what each one is
+patches/common/                   recovery source fixes for every build
+patches/{twrp,classic,yarp,fox}/  fixes for one recovery
+skyward/                          Skyward: device file, patches, build script
+tools/                            extract-files.py, apply-patches.sh, ci-sync.sh
+```
+
+`skyward/` is AGPL-3.0 like Skyward itself; the rest is Apache-2.0.
+
 ## Build
 
-GitHub Actions: **Build recovery** → TWRP, YARP, OrangeFox or all three.
+GitHub Actions: **Build recovery** → TWRP, YARP, OrangeFox, Skyward or all.
 
-Locally, in a `twrp-16.0` source (classic TWRP is `bootable/recovery`
-`0315dbb5`, the last commit before GUI2; YARP uses the branch head) or a
-`fox_16.0` OrangeFox source:
+### TWRP, YARP, OrangeFox
+
+In a `twrp-16.0` source (classic TWRP is `bootable/recovery` `0315dbb5`,
+the last commit before GUI2; YARP uses the branch head) or a `fox_16.0`
+OrangeFox source:
 
 ```
 git clone https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-recovery -b seventeen device/xiaomi/piano
@@ -37,39 +86,29 @@ lunch twrp_piano-bp2a-eng
 m recoveryimage
 ```
 
-`tools/apply-patches.sh` applies `patches/` to every recovery,
-`patches-twrp/` to TWRP and YARP, `patches-yarp/` to YARP and
-`patches-fox/` to OrangeFox. `tools/ci-sync.sh` is for the GitHub runner:
-it leaves out most of the clang and rust prebuilts.
+`tools/ci-sync.sh` is for the GitHub runner: it leaves out most of the clang
+and rust prebuilts.
 
 ### Skyward
 
-[Skyward](https://github.com/kirklin/skyward) builds on the stock recovery
-partition and runs the installed ROM's own secure services, so it needs no
-copy of them. `skyward/` holds the piano device file, the patches on top of
-upstream and the build script; it is AGPL-3.0 like Skyward itself, while the
-rest of this tree stays Apache-2.0.
+Needs rustup, `cargo-ndk` and the Android NDK r29:
 
 ```
 export ANDROID_NDK_HOME=/path/to/android-ndk-r29
 skyward/build.sh            # writes skyward/out/skyward-<version>-piano.img
 ```
 
-The image leaves the stock kernel out and boots with the installed ROM's,
-so the touch modules it loads always match. It is landscape like TWRP.
-Built on HyperOS 4 Global; HyperOS 3 should work the same way but is not
-tested yet.
+It fetches upstream [Skyward](https://github.com/kirklin/skyward) at a
+pinned release, applies `skyward/patches/`, takes the stock recovery out of
+the Global OTA that `skyward/piano.toml` names and packs the image.
+HyperOS 3 should work the same way but is not tested yet.
 
-## Install
+## Stock files
 
 ```
-fastboot flash recovery_a recovery.img
-fastboot flash recovery_b recovery.img
+tools/extract-files.py <HyperOS 4 dump> [<HyperOS 3 dump>]
 ```
 
-Skyward is flashed the same way. It has no kernel of its own, so it cannot
-be started with `fastboot boot`; keep a TWRP image to flash back.
-
-TWRP starts on US Central time; set yours once in Settings → Time zone.
-
-Stock files come from the HyperOS 4 and HyperOS 3 China firmware via `tools/extract-files.py`.
+Common and HyperOS 4 files come from HyperOS 4 Global OS4.0.1.0.XPYMIXM,
+the firmware the piano ROMs are built on; the HyperOS 3 set from China
+OS3.0.307.0.WPYCNXM. Without a HyperOS 3 dump the HyperOS 3 files are kept.
