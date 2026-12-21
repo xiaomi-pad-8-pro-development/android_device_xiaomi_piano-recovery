@@ -37,28 +37,32 @@ mounted = ["persist"]
 [firmware]
 partition = "modem"
 
-# kernel-post-boot in /vendor/etc/init/hw/init.qti.kernel.rc. The kernel
-# starts the CPUs on the performance governor; the script hands them to
-# WALT, so the tablet does not sit at its highest clock in recovery.
-[[service]]
-path = "/vendor/bin/sh"
-args = ["/vendor/bin/init.kernel.post_boot.sh"]
-libraries = ["/system/lib64", "/vendor/lib64"]
-oneshot = true
-user = "root"
-groups = ["root", "system", "wakelock", "graphics"]
-
 # Host touch processing: the panel sends raw frames that Xiaomi's launcher
 # turns into touches with libtouchreport from odm (HyperOS and the piano
 # trees of custom ROMs both install it). HyperOS also installs the launcher,
 # as /odm/bin/touch_report_debug, and custom ROMs leave it out, so the image
-# carries the same launcher (build.sh) and touch works on either.
+# carries the same launcher (build.sh) and touch works on either. It starts
+# first: a one-shot service that fails stops the services after it.
 [[service]]
 path = "/system/bin/touch_report"
 libraries = ["/odm/lib64", "/vendor/lib64", "/system/lib64"]
 user = "root"
 groups = ["root", "uhid", "input"]
 capabilities = ["SYS_NICE"]
+
+# kernel-post-boot in /vendor/etc/init/hw/init.qti.kernel.rc. The kernel
+# starts the CPUs on the performance governor; the script hands them to
+# WALT, so the tablet does not sit at its highest clock in recovery. Its
+# getprop and setprop are the vendor's, which need the vendor's libbase
+# before the recovery's: the other way round they fail to link and the
+# script ends with status 1 on EvolutionX.
+[[service]]
+path = "/vendor/bin/sh"
+args = ["/vendor/bin/init.kernel.post_boot.sh"]
+libraries = ["/vendor/lib64", "/system/lib64"]
+oneshot = true
+user = "root"
+groups = ["root", "system", "wakelock", "graphics"]
 
 # Qualcomm's Peach over PCIe. piano ships only qca_cld3_peach_v2.
 [wlan]
