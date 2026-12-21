@@ -1,0 +1,66 @@
+#!/bin/bash
+#
+# Build Skyward for the Xiaomi Pad 8 Pro (piano).
+#
+#   skyward/build.sh [out dir]
+#
+# Needs rustup, cargo-ndk and the Android NDK r29 (ANDROID_NDK_HOME). Fetches
+# the pinned upstream Skyward, applies skyward/patches, takes the stock
+# recovery out of the Global OTA named in piano.toml (reading only that
+# partition) and packs the image without the stock kernel, so it boots with
+# the installed ROM's kernel and loads that ROM's touch modules.
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
+set -euo pipefail
+
+UPSTREAM=https://github.com/kirklin/skyward.git
+TAG=v0.6.1
+COMMIT=18ff888193833ba051ee7b8a065c0f3cd72a3ae2
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+OUT=$(realpath -m "${1:-$HERE/out}")
+SRC=$OUT/skyward
+CONFIG=$HERE/piano.toml
+
+: "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the Android NDK r29}"
+command -v cargo-ndk >/dev/null || { echo "cargo-ndk is missing: cargo install cargo-ndk" >&2; exit 1; }
+
+mkdir -p "$OUT"
+if [ ! -d "$SRC/.git" ]; then
+    git clone --quiet "$UPSTREAM" "$SRC"
+fi
+git -C "$SRC" fetch --quiet origin "refs/tags/$TAG:refs/tags/$TAG"
+git -C "$SRC" checkout --quiet --force "$COMMIT"
+git -C "$SRC" clean --quiet -fdx -e target
+[ "$(git -C "$SRC" rev-parse "$TAG^{commit}")" = "$COMMIT" ] || { echo "$TAG is not $COMMIT" >&2; exit 1; }
+git -C "$SRC" -c user.name=build -c user.email=build@localhost am --quiet "$HERE"/patches/*.patch
+cp "$CONFIG" "$SRC/devices/piano.toml"
+
+cd "$SRC"
+cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
+cargo build --release -p skyward-pack
+RUSTFLAGS="-C target-feature=+crt-static" \
+    cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
+cargo test --release -p skyward-config -p skyward-ui --lib
+
+PACK=target/release/skyward-pack
+STOCK=$OUT/stock-recovery.img
+if [ ! -f "$STOCK" ]; then
+    "$PACK" stock --config devices/piano.toml --out "$STOCK"
+fi
+
+VERSION=$(git describe --tags --always)-piano
+IMG=$OUT/skyward-$VERSION.img
+"$PACK" recovery \
+    --stock "$STOCK" \
+    --no-kernel \
+    --binary target/aarch64-linux-android/release/skyward \
+    --system-init target/system-init/aarch64-linux-android/release/system-init \
+    --config devices/piano.toml \
+    --font resources/fonts/MiSansVF.ttf \
+    --mono resources/fonts/KirkMono-Regular.ttf \
+    --mono-license resources/fonts/KirkMono-OFL.txt \
+    --out "$IMG"
+"$PACK" list "$IMG" | head -3
+sha256sum "$IMG"

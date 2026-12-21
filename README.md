@@ -1,7 +1,8 @@
 # Recovery for the Xiaomi Pad 8 Pro (piano)
 
-One tree for **TWRP**, **YARP** (TWRP 16 with the new GUI2) and
-**OrangeFox** R12.
+One tree for **TWRP**, **YARP** (TWRP 16 with the new GUI2),
+**OrangeFox** R12 and **Skyward** (a recovery written in Rust, in
+[`skyward/`](skyward/)).
 
 Tested on HyperOS 4 with TWRP: touch, PIN decryption, firmware and
 ROM zips, charging, backups and settings that survive a reboot. AOSP ROMs
@@ -41,12 +42,33 @@ m recoveryimage
 `patches-fox/` to OrangeFox. `tools/ci-sync.sh` is for the GitHub runner:
 it leaves out most of the clang and rust prebuilts.
 
+### Skyward
+
+[Skyward](https://github.com/kirklin/skyward) builds on the stock recovery
+partition and runs the installed ROM's own secure services, so it needs no
+copy of them. `skyward/` holds the piano device file, the patches on top of
+upstream and the build script; it is AGPL-3.0 like Skyward itself, while the
+rest of this tree stays Apache-2.0.
+
+```
+export ANDROID_NDK_HOME=/path/to/android-ndk-r29
+skyward/build.sh            # writes skyward/out/skyward-<version>-piano.img
+```
+
+The image leaves the stock kernel out and boots with the installed ROM's,
+so the touch modules it loads always match. It is landscape like TWRP.
+Built on HyperOS 4 Global; HyperOS 3 should work the same way but is not
+tested yet.
+
 ## Install
 
 ```
 fastboot flash recovery_a recovery.img
 fastboot flash recovery_b recovery.img
 ```
+
+Skyward is flashed the same way. It has no kernel of its own, so it cannot
+be started with `fastboot boot`; keep a TWRP image to flash back.
 
 TWRP starts on US Central time; set yours once in Settings → Time zone.
 

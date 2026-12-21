@@ -1,0 +1,202 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 10:28:05 +0800
+Subject: [PATCH 1/5] piano: Map the touch grid onto the panel's own mode
+
+A tablet's touch grid can lie the other way round from the display mode
+the recovery draws on. Let the device file swap the axes and turn either
+one, as TWRP's RECOVERY_TOUCHSCREEN_SWAP_XY and FLIP_Y do.
+---
+ crates/skyward-config/src/lib.rs | 77 ++++++++++++++++++++++++++++++++
+ crates/skyward/src/input.rs      | 21 ++++++---
+ crates/skyward/src/ui.rs         |  2 +-
+ 3 files changed, 92 insertions(+), 8 deletions(-)
+
+diff --git a/crates/skyward-config/src/lib.rs b/crates/skyward-config/src/lib.rs
+index 34f62d0..5572b98 100644
+--- a/crates/skyward-config/src/lib.rs
++++ b/crates/skyward-config/src/lib.rs
+@@ -352,6 +352,83 @@ pub struct Touch {
+     /// step of starting the controller.
+     #[serde(default)]
+     pub writes: Vec<Write>,
++    /// Whether the touch grid's axes are the other way round from the
++    /// display's own mode, as on a tablet whose portrait touch grid sits
++    /// under a landscape panel.
++    #[serde(default)]
++    pub swap_xy: bool,
++    /// Whether X runs the other way, after any swap.
++    #[serde(default)]
++    pub invert_x: bool,
++    /// Whether Y runs the other way, after any swap.
++    #[serde(default)]
++    pub invert_y: bool,
++}
++
++impl Touch {
++    /// How the touch grid lies under the display's own mode.
++    pub fn axes(&self) -> Axes {
++        Axes { swap_xy: self.swap_xy, invert_x: self.invert_x, invert_y: self.invert_y }
++    }
++}
++
++/// How a touch grid's axes map onto the pages: swapped first, then each
++/// turned the other way.
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
++pub struct Axes {
++    pub swap_xy: bool,
++    pub invert_x: bool,
++    pub invert_y: bool,
++}
++
++impl Axes {
++    /// The same grid under pages turned a quarter counter-clockwise from
++    /// the display's own mode, the way the surface turns a frame laid out
++    /// the other way round.
++    pub fn turned(self) -> Axes {
++        Axes { swap_xy: !self.swap_xy, invert_x: !self.invert_y, invert_y: self.invert_x }
++    }
++
++    /// Where a raw position lands on pages `w` by `h`.
++    pub fn place(self, x: f32, y: f32, w: f32, h: f32) -> (f32, f32) {
++        let (x, y) = if self.swap_xy { (y, x) } else { (x, y) };
++        let x = if self.invert_x { 1.0 - x } else { x };
++        let y = if self.invert_y { 1.0 - y } else { y };
++        (x * w, y * h)
++    }
++}
++
++#[cfg(test)]
++mod axes_tests {
++    use super::Axes;
++
++    // piano: portrait touch grid under a landscape panel.
++    const PIANO: Axes = Axes { swap_xy: true, invert_x: false, invert_y: true };
++
++    #[test]
++    fn piano_landscape_maps_the_grid_onto_the_panel() {
++        // Raw (x, y) in the grid's own 0..1 range.
++        assert_eq!(PIANO.place(0.0, 0.0, 100.0, 50.0), (0.0, 50.0));
++        assert_eq!(PIANO.place(1.0, 0.0, 100.0, 50.0), (0.0, 0.0));
++        assert_eq!(PIANO.place(0.0, 1.0, 100.0, 50.0), (100.0, 50.0));
++    }
++
++    #[test]
++    fn piano_turned_is_the_grid_itself() {
++        assert_eq!(PIANO.turned(), Axes::default());
++    }
++
++    #[test]
++    fn turning_matches_the_surface_turn() {
++        // The surface puts page pixel (cx, cy) at panel (cy, 1 - cx).
++        for a in [Axes::default(), PIANO, Axes { swap_xy: false, invert_x: true, invert_y: false }] {
++            for (rx, ry) in [(0.1, 0.2), (0.7, 0.3), (0.0, 1.0)] {
++                let (nx, ny) = a.place(rx, ry, 1.0, 1.0);
++                let (cx, cy) = a.turned().place(rx, ry, 1.0, 1.0);
++                assert!((nx - cy).abs() < 1e-6 && (ny - (1.0 - cx)).abs() < 1e-6, "{a:?} ({rx}, {ry})");
++            }
++        }
++    }
+ }
+ 
+ /// Partitions as the phone itself mounts them.
+diff --git a/crates/skyward/src/input.rs b/crates/skyward/src/input.rs
+index 879ca71..371acaf 100644
+--- a/crates/skyward/src/input.rs
++++ b/crates/skyward/src/input.rs
+@@ -1,7 +1,7 @@
+ use anyhow::{anyhow, Context, Result};
+ use evdev::raw_stream::RawDevice;
+ use evdev::{AbsoluteAxisCode, EventSummary, InputEvent, KeyCode, PropType, SynchronizationCode};
+-use skyward_config::Write;
++use skyward_config::{Axes, Write};
+ use skyward_sys::sleep::Wakeful;
+ use skyward_ui::app::{Key, Touch};
+ use skyward_ui::slots::Slots;
+@@ -75,6 +75,8 @@ struct Panel {
+     path: PathBuf,
+     x_range: (i32, i32),
+     y_range: (i32, i32),
++    /// How the grid lies under the pages.
++    axes: Axes,
+     slots: Slots,
+     /// The kernel dropped events that were not read in time; what arrives
+     /// up to the next report is incomplete.
+@@ -82,7 +84,7 @@ struct Panel {
+ }
+ 
+ impl Panel {
+-    fn new(path: PathBuf, dev: RawDevice) -> Result<Self> {
++    fn new(path: PathBuf, dev: RawDevice, axes: Axes) -> Result<Self> {
+         let mut x_range = None;
+         let mut y_range = None;
+         let mut slots = 1;
+@@ -105,7 +107,7 @@ impl Panel {
+             return Err(io::Error::last_os_error()).context("stamp touch events with the monotonic clock");
+         }
+         set_nonblocking(dev.as_raw_fd()).context("make touch non-blocking")?;
+-        let mut panel = Panel { dev, path, x_range, y_range, slots: Slots::new(slots), dropped: false };
++        let mut panel = Panel { dev, path, x_range, y_range, axes, slots: Slots::new(slots), dropped: false };
+         // The kernel drops a position equal to the one a slot already holds,
+         // so a touch landing where the last one lifted carries no position;
+         // start from what the panel holds now.
+@@ -142,8 +144,10 @@ impl Panel {
+                     let time = e.as_ref().time;
+                     let at = time.tv_sec as u64 * 1000 + time.tv_usec as u64 / 1000;
+                     let span = |r: (i32, i32)| (r.1 - r.0).max(1) as f32;
+-                    let (x_range, y_range) = (self.x_range, self.y_range);
+-                    let place = |x: i32, y: i32| ((x - x_range.0) as f32 / span(x_range) * w, (y - y_range.0) as f32 / span(y_range) * h);
++                    let (x_range, y_range, axes) = (self.x_range, self.y_range, self.axes);
++                    let place = |x: i32, y: i32| {
++                        axes.place((x - x_range.0) as f32 / span(x_range), (y - y_range.0) as f32 / span(y_range), w, h)
++                    };
+                     out.extend(self.slots.report(place).into_iter().map(|touch| Event::Touch(touch, at)));
+                 }
+                 _ if self.dropped => {}
+@@ -171,12 +175,14 @@ pub struct Inputs {
+     seen: HashSet<PathBuf>,
+     /// What the touchscreen is told each time its panel is taken in.
+     touch_writes: Vec<Write>,
++    /// How the touch grid lies under the pages.
++    axes: Axes,
+     w: f32,
+     h: f32,
+ }
+ 
+ impl Inputs {
+-    pub fn open(w: u32, h: u32, touch_writes: Vec<Write>) -> Result<Self> {
++    pub fn open(w: u32, h: u32, touch_writes: Vec<Write>, axes: Axes) -> Result<Self> {
+         let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+         if fd < 0 {
+             return Err(io::Error::last_os_error()).context("create inotify instance");
+@@ -197,6 +203,7 @@ impl Inputs {
+             buttons: Vec::new(),
+             seen: HashSet::new(),
+             touch_writes,
++            axes,
+             w: w as f32,
+             h: h as f32,
+         };
+@@ -224,7 +231,7 @@ impl Inputs {
+             eprintln!("input {}: {:?} direct={direct} multitouch={mt} keys={keys}", path.display(), dev.name().unwrap_or("?"));
+             if direct && mt && self.panel.is_none() {
+                 self.wakeful.add(dev.as_raw_fd())?;
+-                self.panel = Some(Panel::new(path, dev)?);
++                self.panel = Some(Panel::new(path, dev, self.axes)?);
+                 for w in &self.touch_writes {
+                     fs::write(&w.path, &w.value).with_context(|| format!("write {} to {}", w.value, w.path))?;
+                     skyward_sys::kmsg(&format!("wrote {} to {} for the touchscreen", w.value, w.path))?;
+diff --git a/crates/skyward/src/ui.rs b/crates/skyward/src/ui.rs
+index de19627..36efdd3 100644
+--- a/crates/skyward/src/ui.rs
++++ b/crates/skyward/src/ui.rs
+@@ -1439,7 +1439,7 @@ impl<'a> Pages<'a> {
+             surface.settle()?;
+         }
+         eprintln!("display {}", surface.describe());
+-        let inputs = Inputs::open(w, h, cfg.touch.writes.clone())?;
++        let inputs = Inputs::open(w, h, cfg.touch.writes.clone(), cfg.touch.axes())?;
+         let started = Instant::now();
+         let control = Control::open()?;
+         let haptics = match cfg.haptics.as_ref().map(Haptics::open).transpose() {

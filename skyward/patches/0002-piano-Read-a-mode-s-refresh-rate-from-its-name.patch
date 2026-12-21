@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 10:28:06 +0800
+Subject: [PATCH 2/5] piano: Read a mode's refresh rate from its name
+
+Qualcomm's display driver leaves the kernel's refresh figure of its modes
+at nothing and names them like 3200x2136x144vid. Take the rate from the
+name then, so the fastest mode is still found.
+---
+ crates/skyward-ui/src/surface.rs | 34 ++++++++++++++++++++++++++++++--
+ 1 file changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/crates/skyward-ui/src/surface.rs b/crates/skyward-ui/src/surface.rs
+index ab27c29..1cf9066 100644
+--- a/crates/skyward-ui/src/surface.rs
++++ b/crates/skyward-ui/src/surface.rs
+@@ -57,6 +57,25 @@ impl SdeMode {
+     }
+ }
+ 
++/// The refresh rate a Qualcomm mode name carries: the digits after its
++/// last "x", before any letters.
++#[cfg(any(target_os = "android", test))]
++fn rate_in_name(name: &str) -> u32 {
++    let tail = name.rsplit('x').next().unwrap_or("");
++    tail.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)
++}
++
++#[cfg(test)]
++mod rate_tests {
++    #[test]
++    fn reads_the_rate_from_a_qualcomm_mode_name() {
++        assert_eq!(super::rate_in_name("3200x2136x144vid"), 144);
++        assert_eq!(super::rate_in_name("3200x2136x60cmd"), 60);
++        assert_eq!(super::rate_in_name("3200x2136"), 2136);
++        assert_eq!(super::rate_in_name("odd"), 0);
++    }
++}
++
+ /// Sub-pixel rendering by the display processor. A panel that shows two of
+ /// the three colours at each pixel, and leaves the rendering for that to the
+ /// display processor, names its layout as spr_pack_type in the connector's
+@@ -201,6 +220,17 @@ mod tests {
+ 
+ #[cfg(target_os = "android")]
+ pub mod kms {
++    /// A mode's refresh rate: what the kernel computes, or else the number
++    /// the mode's name ends in, as Qualcomm's driver names modes such as
++    /// "3200x2136x144vid" and leaves the kernel's figure at nothing.
++    fn refresh(mode: &drm::control::Mode) -> u32 {
++        let told = mode.vrefresh();
++        if told > 0 {
++            return told;
++        }
++        super::rate_in_name(&mode.name().to_string_lossy())
++    }
++
+     use super::*;
+     use anyhow::{anyhow, Context};
+     use drm::buffer::{self, DrmFourcc, DrmModifier, PlanarBuffer};
+@@ -541,7 +571,7 @@ pub mod kms {
+                 .iter()
+                 .filter(|m| m.size() == preferred.size())
+                 .rev()
+-                .max_by_key(|m| m.vrefresh())
++                .max_by_key(|m| refresh(m))
+                 .expect("the preferred mode itself has the preferred size");
+             let (w, h) = (mode.size().0 as u32, mode.size().1 as u32);
+ 
+@@ -709,7 +739,7 @@ pub mod kms {
+             // The panel comes up in its preferred mode, then switches to the
+             // fastest, as `to_fastest` says why.
+             commit(&card, req, AtomicCommitFlags::ALLOW_MODESET).context("set the panel mode")?;
+-            let fastest = (mode.vrefresh() != preferred.vrefresh()).then_some(blob);
++            let fastest = (refresh(&mode) != refresh(preferred)).then_some(blob);
+ 
+             let ids: Vec<u32> = planes.iter().map(|p| u32::from(p.0)).collect();
+             let summary = format!(

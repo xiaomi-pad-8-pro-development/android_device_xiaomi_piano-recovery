@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 10:28:27 +0800
+Subject: [PATCH 4/5] piano: Let the packer leave the stock kernel out
+
+A custom ROM ships its own kernel and the modules built with it, which
+the stock recovery's kernel cannot load. With --no-kernel the image keeps
+only its ramdisk, and the bootloader boots it with the kernel of the
+installed system's boot partition, as a TWRP built with
+BOARD_EXCLUDE_KERNEL_FROM_RECOVERY_IMAGE boots.
+---
+ crates/skyward-pack/src/main.rs | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/crates/skyward-pack/src/main.rs b/crates/skyward-pack/src/main.rs
+index badefa7..9e5cdfa 100644
+--- a/crates/skyward-pack/src/main.rs
++++ b/crates/skyward-pack/src/main.rs
+@@ -68,6 +68,11 @@ enum Cmd {
+         /// The monospaced typeface's licence, which goes with it.
+         #[arg(long)]
+         mono_license: PathBuf,
++        /// Leave the stock kernel out, so the bootloader boots the recovery
++        /// with the kernel of the installed system's boot partition, and the
++        /// modules the recovery loads from that system always fit it.
++        #[arg(long)]
++        no_kernel: bool,
+         #[arg(long)]
+         out: PathBuf,
+     },
+@@ -125,9 +130,12 @@ fn main() -> Result<()> {
+             img.kernel = BootImage::read(&kernel)?.kernel;
+             write(&out, &img, &img.to_bytes()?)
+         }
+-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, out } => {
++        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, no_kernel, out } => {
+             let size = partition_size(&stock)?;
+             let mut img = BootImage::read(&stock)?;
++            if no_kernel {
++                img.kernel.clear();
++            }
+             let mut rd = Ramdisk::decode(&img.ramdisk)?;
+             // A stock recovery ramdisk has no third-party tree; refuse to build
+             // on top of another custom recovery.

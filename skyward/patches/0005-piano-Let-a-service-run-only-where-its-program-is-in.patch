@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 10:31:41 +0800
+Subject: [PATCH 5/5] piano: Let a service run only where its program is
+ installed
+
+A custom system built on the stock firmware can leave a vendor program
+out, as one whose kernel touch driver reports positions itself leaves out
+the touch helper the stock system runs. A service marked optional runs
+where its program is on the installed partitions and is passed over
+elsewhere, so one device file serves both.
+---
+ crates/skyward-config/src/lib.rs        | 7 ++++++-
+ crates/skyward-programs/src/naming.rs   | 2 ++
+ crates/skyward-programs/src/secure.rs   | 1 +
+ crates/skyward-programs/tests/phones.rs | 1 +
+ 4 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/crates/skyward-config/src/lib.rs b/crates/skyward-config/src/lib.rs
+index 5572b98..fe720ba 100644
+--- a/crates/skyward-config/src/lib.rs
++++ b/crates/skyward-config/src/lib.rs
+@@ -482,6 +482,11 @@ pub struct Service {
+     /// runs only where the property has this value.
+     #[serde(default)]
+     pub when: Option<Property>,
++    /// The program runs only where the installed system has it. One device
++    /// file then serves the stock system and custom ones built without it,
++    /// as a touch helper a custom kernel's driver does not need.
++    #[serde(default)]
++    pub optional: bool,
+     /// The user the program runs as, as the phone's own init runs it, by
+     /// the name Android gives the account; root where none is given. What
+     /// the program makes in the data partition is then that user's, as it
+@@ -568,7 +573,7 @@ impl Service {
+     /// Whether the program is this phone's to run, by the installed
+     /// system's own properties.
+     pub fn runs_on(&self, props: &HashMap<String, String>) -> bool {
+-        self.when.as_ref().is_none_or(|p| props.get(&p.property) == Some(&p.value))
++        self.when.as_ref().is_none_or(|p| props.get(&p.property) == Some(&p.value)) && (!self.optional || Path::new(&self.path).exists())
+     }
+ }
+ 
+diff --git a/crates/skyward-programs/src/naming.rs b/crates/skyward-programs/src/naming.rs
+index 30542fc..ca535d4 100644
+--- a/crates/skyward-programs/src/naming.rs
++++ b/crates/skyward-programs/src/naming.rs
+@@ -113,6 +113,7 @@ fn run(phone: &Phone, command: &[String]) -> Result<Started> {
+         registers: Vec::new(),
+         ready_hardware_service: None,
+         when: None,
++        optional: false,
+         user: as_whom.get(1).cloned(),
+         groups: as_whom.iter().skip(2).cloned().collect(),
+         capabilities: Vec::new(),
+@@ -154,6 +155,7 @@ mod tests {
+             registers: Vec::new(),
+             ready_hardware_service: None,
+             when: None,
++            optional: false,
+             user: user.map(str::to_string),
+             groups: words(groups),
+             capabilities: Vec::new(),
+diff --git a/crates/skyward-programs/src/secure.rs b/crates/skyward-programs/src/secure.rs
+index a164d70..eaf4871 100644
+--- a/crates/skyward-programs/src/secure.rs
++++ b/crates/skyward-programs/src/secure.rs
+@@ -422,6 +422,7 @@ fn started(phone: &Phone, program: &Program, ready: Ready, registers: Vec<String
+         registers,
+         ready_hardware_service,
+         when: None,
++        optional: false,
+         user: program.user.clone(),
+         groups: program.groups.clone(),
+         capabilities: program.capabilities.clone().unwrap_or_default(),
+diff --git a/crates/skyward-programs/tests/phones.rs b/crates/skyward-programs/tests/phones.rs
+index 6f30216..80b9a5c 100644
+--- a/crates/skyward-programs/tests/phones.rs
++++ b/crates/skyward-programs/tests/phones.rs
+@@ -77,6 +77,7 @@ fn program(path: &str, libraries: &[&str], user: &str, groups: &[&str]) -> Servi
+         registers: Vec::new(),
+         ready_hardware_service: None,
+         when: None,
++        optional: false,
+         user: Some(user.into()),
+         groups: strings(groups),
+         capabilities: Vec::new(),

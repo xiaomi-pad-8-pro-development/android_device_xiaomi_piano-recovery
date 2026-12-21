@@ -7,7 +7,7 @@ on:
         description: Recovery to build
         type: choice
         default: all
-        options: [all, twrp, yarp, orangefox]
+        options: [all, twrp, yarp, orangefox, skyward]
       release:
         description: Publish a GitHub release
         type: boolean
@@ -19,6 +19,7 @@ permissions:
 jobs:
   build:
     name: ${{ matrix.recovery }}
+    if: inputs.recovery != 'skyward'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     strategy:
@@ -134,17 +135,55 @@ jobs:
           path: src/out/error.log
           if-no-files-found: ignore
 
+  skyward:
+    name: skyward
+    if: inputs.recovery == 'all' || inputs.recovery == 'skyward'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      NDK: android-ndk-r29
+      NDK_SHA256: NDK_SHA256_PENDING
+    steps:
+      - name: Check out the device tree
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up the NDK and cargo-ndk
+        run: |
+          curl -fsSL https://dl.google.com/android/repository/$NDK-linux.zip -o ndk.zip
+          echo "$NDK_SHA256  ndk.zip" | sha256sum -c -
+          unzip -q ndk.zip -d "$HOME" && rm ndk.zip
+          echo "ANDROID_NDK_HOME=$HOME/$NDK" >> "$GITHUB_ENV"
+          cargo install cargo-ndk --locked
+
+      - name: Build
+        run: skyward/build.sh "$PWD/skyward/out"
+
+      - name: Name the image
+        run: |
+          mkdir out
+          name=Skyward-piano-$(date +%Y%m%d).img
+          cp skyward/out/skyward-*-piano.img out/$name
+          (cd out && sha256sum $name > $name.sha256)
+
+      - name: Upload the image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: skyward-piano
+          path: out/*
+
   release:
     name: release ${{ matrix.recovery }}
     # Publish only when every requested recovery built.
-    needs: build
-    if: inputs.release
+    needs: [build, skyward]
+    if: >-
+      always() && inputs.release &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     strategy:
       matrix:
-        recovery: ${{ fromJSON(inputs.recovery == 'all' && '["twrp","yarp","orangefox"]' || format('["{0}"]', inputs.recovery)) }}
+        recovery: ${{ fromJSON(inputs.recovery == 'all' && '["twrp","yarp","orangefox","skyward"]' || format('["{0}"]', inputs.recovery)) }}
     steps:
       - name: Download the image
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -159,6 +198,7 @@ jobs:
             twrp) label=TWRP ;;
             yarp) label=YARP ;;
             orangefox) label=OrangeFox ;;
+            skyward) label=Skyward ;;
           esac
           img=$(cd out && ls *.img)
           date=${img%.img}; date=${date##*-}

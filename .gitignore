@@ -1,3 +1,4 @@
 security/
 __pycache__/
 *.img
+skyward/out/

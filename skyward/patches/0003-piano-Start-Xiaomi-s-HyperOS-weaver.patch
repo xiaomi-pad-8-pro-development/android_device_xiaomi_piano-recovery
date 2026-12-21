@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 10:28:06 +0800
+Subject: [PATCH 3/5] piano: Start Xiaomi's HyperOS weaver
+
+HyperOS ships its weaver as /odm/bin/hw/android.hardware.weaver. It
+registers IWeaver itself and opens its trusted app through ssgtzd and
+hlosminkdaemon, with no secure element service in between.
+---
+ crates/skyward-programs/src/secure.rs | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/crates/skyward-programs/src/secure.rs b/crates/skyward-programs/src/secure.rs
+index 7c2b8e6..a164d70 100644
+--- a/crates/skyward-programs/src/secure.rs
++++ b/crates/skyward-programs/src/secure.rs
+@@ -45,6 +45,9 @@ enum Through {
+     ElementService,
+     /// A service of the secure element's maker's own, by its interface.
+     Own(&'static str),
++    /// The secure world itself, through Qualcomm's openers and no secure
++    /// element service, as Xiaomi's HyperOS weaver does.
++    Direct,
+ }
+ 
+ /// The driver of the chip a secure element is in: the kernel module it is,
+@@ -64,11 +67,15 @@ const NXP_CONTROLLER: Driver = Driver { module: "nxp-nci", node: "/dev/nq-nci" }
+ /// longer endings first, with the driver its secure element takes where a
+ /// recovery has to load one: Thales' and NXP's go through Android's secure
+ /// element service, and Goodix's, whose program is named after no maker,
+-/// through Goodix's own.
+-const WEAVERS: [(&str, Through, Option<Driver>); 3] = [
++/// through Goodix's own, and Xiaomi's, named after the interface it
++/// registers, straight to the secure world.
++const WEAVERS: [(&str, Through, Option<Driver>); 4] = [
+     (".thales", Through::ElementService, None),
+     (".nxp-qti", Through::ElementService, Some(NXP_CONTROLLER)),
+     ("weaver-service", Through::Own("vendor.goodix.hardware.secure_element_aidl.IGdxEse"), None),
++    // Xiaomi's own weaver on HyperOS, /odm/bin/hw/android.hardware.weaver:
++    // it opens its trusted app through ssgtzd and hlosminkdaemon.
++    ("android.hardware.weaver", Through::Direct, None),
+ ];
+ 
+ /// Qualcomm's programs between Android and the secure world, by the names
+@@ -256,7 +263,7 @@ pub fn programs(steps: &[Step]) -> Vec<&Started> {
+ /// weaver itself.
+ fn weaver(phone: &Phone) -> Result<Vec<Step>> {
+     let mut out = Vec::new();
+-    let program = behind(phone, "the weaver", WEAVER, |file| file.contains("weaver-service"))?;
++    let program = behind(phone, "the weaver", WEAVER, |file| file.contains("weaver-service") || file == "android.hardware.weaver")?;
+     let file = file_name(program);
+     let (_, through, driver) = WEAVERS.iter().find(|(ending, ..)| file.ends_with(ending)).with_context(|| format!("{} is a weaver of a make the recovery does not know", program.path))?;
+     out.extend(driver.map(Step::Drive));
+@@ -287,6 +294,7 @@ fn weaver(phone: &Phone) -> Result<Vec<Step>> {
+             }
+             out.push(Step::ServeElements);
+         }
++        Through::Direct => {}
+     }
+     let mut weaver = started(phone, program, Ready::Service(WEAVER.into()), besides(phone, program, WEAVER, |_| false));
+     weaver.anew = *through == Through::ElementService;
