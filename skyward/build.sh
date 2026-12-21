@@ -16,7 +16,7 @@ set -euo pipefail
 
 UPSTREAM=https://github.com/kirklin/skyward.git
 TAG=v0.6.1
-COMMIT=18ff888193833ba051ee7b8a065c0f3cd72a3ae2
+COMMIT=fdabdfe6ff9844f93cf4c0b193b1e454d8dbd745
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(realpath -m "${1:-$HERE/out}")
