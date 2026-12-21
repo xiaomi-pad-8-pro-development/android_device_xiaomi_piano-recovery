@@ -13,6 +13,8 @@
 #   piano-multiboot default TITLE       start TITLE when Visor's timer ends
 #   piano-multiboot remove-entry FILE   delete loader/entries/FILE (not Android)
 #   piano-multiboot install             install, update or repair the UEFI
+#   piano-multiboot keep                after a ROM flash: put the selector
+#                                       back if Visor is on the ESP
 #   piano-multiboot uninstall           take the selector out of boot_a/boot_b
 #   piano-multiboot uninstall-full      also delete the ESP this UEFI made
 #   piano-multiboot backup-esp          copy the ESP's files to the storage
@@ -174,6 +176,28 @@ cmd_remove_entry() {
 	say "Removed $1; a copy is in $STORE."
 }
 
+# A ROM zip writes a boot image without the selector. Where the UEFI was
+# installed (Visor on the ESP), put it back; otherwise there is nothing to
+# keep. Prints one line saying what happened.
+cmd_keep() {
+	idx=$(esp_index) || exit 1
+	visor=no
+	if [ "$idx" != 0 ] && esp_mount ro; then
+		[ -f "$ESP_MNT/EFI/BOOT/BOOTAA64.EFI" ] && [ -f "$ESP_MNT/EFI/visor/boot.conf" ] && visor=yes
+		esp_umount
+	fi
+	if [ "$visor" = no ]; then
+		say "No UEFI installed; nothing to keep."
+		return 0
+	fi
+	if [ "$(has_selector _a)" != no ] && [ "$(has_selector _b)" != no ]; then
+		say "UEFI kept: both boot slots still have it."
+		return 0
+	fi
+	( zip_run installer.zip ) >"$WORK/keep.log" 2>&1 || die "could not put the UEFI back: $(tail -n 1 "$WORK/keep.log")"
+	say "UEFI kept: the boot slots have it again."
+}
+
 cmd_backup_esp() {
 	need_data
 	esp_mount ro || die "no ESP to back up"
@@ -189,7 +213,8 @@ default) shift; cmd_default "$*" ;;
 remove-entry) cmd_remove_entry "$2" ;;
 backup-esp) cmd_backup_esp ;;
 install) zip_run installer.zip ;;
+keep) cmd_keep ;;
 uninstall) zip_run uninstall.zip ;;
 uninstall-full) zip_run uninstall-clean.zip ;;
-*) sed -n '11,18s/^# \{0,1\}//p' "$0"; exit 2 ;;
+*) sed -n '11,20s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

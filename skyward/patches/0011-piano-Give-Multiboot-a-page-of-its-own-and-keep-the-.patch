@@ -1,0 +1,613 @@
+From bc8daf0f9f484ee11f00fe41abf8abc95becae4d Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 06:15:08 +0000
+Subject: [PATCH] piano: Give Multiboot a page of its own and keep the UEFI
+
+Multiboot in Advanced opens a page that reads piano-multiboot: whether
+the ESP, Visor and the selector in each boot slot are there, a button
+to install, repair, update or remove the UEFI with the zips the
+recovery carries, and the systems Visor starts, one tapped to start by
+default.
+
+A zip confirm page gains Keep UEFI, on unless turned off: after an
+install that wrote the boot slots, piano-multiboot keep puts the
+selector back where Visor is on the ESP. The UEFI's own zips are left
+alone, so removing it stays removed.
+---
+ crates/skyward-ui/src/app/act.rs     |  20 ++++
+ crates/skyward-ui/src/app/mod.rs     |  15 +++
+ crates/skyward-ui/src/app/nav.rs     |   4 +
+ crates/skyward-ui/src/app/split.rs   |   3 +-
+ crates/skyward-ui/src/app/state.rs   |   8 ++
+ crates/skyward-ui/src/app/systems.rs |  12 +++
+ crates/skyward-ui/src/lib.rs         |   1 +
+ crates/skyward-ui/src/multiboot.rs   | 148 +++++++++++++++++++++++++++
+ crates/skyward-ui/src/pages.rs       |  93 ++++++++++++++++-
+ crates/skyward/src/ui.rs             |  77 ++++++++++++++
+ 10 files changed, 378 insertions(+), 3 deletions(-)
+ create mode 100644 crates/skyward-ui/src/multiboot.rs
+
+diff --git a/crates/skyward-ui/src/app/act.rs b/crates/skyward-ui/src/app/act.rs
+index 473eac5..638de4c 100644
+--- a/crates/skyward-ui/src/app/act.rs
++++ b/crates/skyward-ui/src/app/act.rs
+@@ -21,6 +21,26 @@ impl App {
+                 }
+                 return self.arrive_at(s);
+             }
++            Action::MultibootZip(zip) => {
++                let path = zip.path();
++                let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
++                return self.install_opened(path, size, now);
++            }
++            Action::MultibootDefault(i) => {
++                if let Some(Ok(mb)) = &self.state.multiboot
++                    && let Some(system) = mb.systems.get(i as usize)
++                    && system.title != mb.default
++                {
++                    let title = system.title.clone();
++                    self.state.multiboot = None;
++                    self.refresh();
++                    return vec![Effect::SetMultibootDefault(title)];
++                }
++            }
++            Action::KeepUefi => {
++                self.state.keep_uefi = !self.state.keep_uefi;
++                self.refresh();
++            }
+             Action::OpenMultiboot => {
+                 self.state.files = Folder::new(MULTIBOOT_ZIPS);
+                 return self.act(Action::Open(Screen::Files), now);
+diff --git a/crates/skyward-ui/src/app/mod.rs b/crates/skyward-ui/src/app/mod.rs
+index 9841a49..22fb876 100644
+--- a/crates/skyward-ui/src/app/mod.rs
++++ b/crates/skyward-ui/src/app/mod.rs
+@@ -132,6 +132,9 @@ pub enum Screen {
+     BackupJob,
+     /// Tools for the experienced: files, a terminal, the logs.
+     Advanced,
++    /// The UEFI boot menu: whether it is there, the systems it starts,
++    /// and installing, repairing or removing it.
++    Multiboot,
+     Files,
+     /// One file, and what can be done with it.
+     FileInfo,
+@@ -272,6 +275,12 @@ pub enum Action {
+     /// The file page, at the UEFI zips the recovery carries: one tapped
+     /// installs, repairs or removes the boot menu.
+     OpenMultiboot,
++    /// Install one of the UEFI zips the recovery carries.
++    MultibootZip(crate::multiboot::Zip),
++    /// Have Visor start the system at this place in the list by default.
++    MultibootDefault(u8),
++    /// Turn putting the UEFI back after an install on or off.
++    KeepUefi,
+     /// Leave the decrypt page for the page it was opened from; the page
+     /// the recovery started on, for the home page without keeping it
+     /// behind.
+@@ -556,6 +565,12 @@ pub enum Effect {
+     /// Read the systems for the systems page, telling them with
+     /// [`App::set_systems`].
+     ReadSystems,
++    /// Read the UEFI boot menu for its page, telling it with
++    /// [`App::set_multiboot`].
++    ReadMultiboot,
++    /// Have Visor start the system with this title by default, then read
++    /// the boot menu again.
++    SetMultibootDefault(String),
+     /// Write this system's boot set into the boot partitions and restart
+     /// into it, telling of a switch that did not go with
+     /// [`App::systems_work_failed`].
+diff --git a/crates/skyward-ui/src/app/nav.rs b/crates/skyward-ui/src/app/nav.rs
+index 2759fda..fd674fe 100644
+--- a/crates/skyward-ui/src/app/nav.rs
++++ b/crates/skyward-ui/src/app/nav.rs
+@@ -362,6 +362,10 @@ impl App {
+             Screen::Filesystems => vec![Effect::ReadFilesystems],
+             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
+             Screen::Systems => vec![Effect::ReadSystems],
++            Screen::Multiboot => {
++                self.state.multiboot = None;
++                vec![Effect::ReadMultiboot]
++            }
+             Screen::Restore => vec![self.find_backups()],
+             // The wipe pages tell what wiping takes of the backups kept in
+             // internal storage and of a second system, and how much each
+diff --git a/crates/skyward-ui/src/app/split.rs b/crates/skyward-ui/src/app/split.rs
+index d3c4f54..a275df9 100644
+--- a/crates/skyward-ui/src/app/split.rs
++++ b/crates/skyward-ui/src/app/split.rs
+@@ -35,7 +35,8 @@ pub(super) fn sidebar_section(screen: Screen, of_restore: bool) -> Option<Screen
+         | Screen::Filesystems
+         | Screen::Filesystem
+         | Screen::PartWork
+-        | Screen::Logs => Some(Screen::Advanced),
++        | Screen::Logs
++        | Screen::Multiboot => Some(Screen::Advanced),
+         Screen::Settings
+         | Screen::ScreenOff
+         | Screen::Language
+diff --git a/crates/skyward-ui/src/app/state.rs b/crates/skyward-ui/src/app/state.rs
+index 5b974ec..a9fffda 100644
+--- a/crates/skyward-ui/src/app/state.rs
++++ b/crates/skyward-ui/src/app/state.rs
+@@ -144,6 +144,12 @@ pub struct State {
+     /// The systems, as the runtime last read them, or why it could not;
+     /// none until it has.
+     pub systems: Option<Result<Overview, String>>,
++    /// The UEFI boot menu, as the runtime last read it, or why it could
++    /// not; none while it is being read.
++    pub multiboot: Option<Result<crate::multiboot::Multiboot, String>>,
++    /// Put the UEFI back into the boot slots after an install that wrote
++    /// them, where it was installed; on unless turned off.
++    pub keep_uefi: bool,
+     /// The system picked on the systems page to start next; with none
+     /// picked, the page shows the one that starts.
+     pub system_pick: Option<Who>,
+@@ -323,6 +329,8 @@ impl Default for State {
+             next_slot: None,
+             dual_boot: false,
+             systems: None,
++            multiboot: None,
++            keep_uefi: true,
+             system_pick: None,
+             systems_work: None,
+             system_notice: None,
+diff --git a/crates/skyward-ui/src/app/systems.rs b/crates/skyward-ui/src/app/systems.rs
+index daf4282..b43b634 100644
+--- a/crates/skyward-ui/src/app/systems.rs
++++ b/crates/skyward-ui/src/app/systems.rs
+@@ -66,6 +66,18 @@ impl App {
+ 
+     /// Why the work on the systems the page asked for did not go: the
+     /// switch did not happen, or the other system was not taken away.
++    /// The UEFI boot menu as the runtime read it, and what a change to it
++    /// said, if one was asked for.
++    pub fn set_multiboot(&mut self, read: Result<crate::multiboot::Multiboot, String>, said: Option<String>, now: u64) {
++        self.state.multiboot = Some(read);
++        if let Some(said) = said {
++            self.say(&said, now);
++        }
++        if self.screen() == Screen::Multiboot {
++            self.refresh();
++        }
++    }
++
+     pub fn systems_work_failed(&mut self, why: &str, now: u64) {
+         let l = self.state.lang;
+         let said = match self.state.systems_work.take() {
+diff --git a/crates/skyward-ui/src/lib.rs b/crates/skyward-ui/src/lib.rs
+index 6645d2c..7678db5 100644
+--- a/crates/skyward-ui/src/lib.rs
++++ b/crates/skyward-ui/src/lib.rs
+@@ -1,4 +1,5 @@
+ pub mod app;
++pub mod multiboot;
+ pub mod canvas;
+ pub mod charge;
+ pub mod color;
+diff --git a/crates/skyward-ui/src/multiboot.rs b/crates/skyward-ui/src/multiboot.rs
+new file mode 100644
+index 0000000..08a1975
+--- /dev/null
++++ b/crates/skyward-ui/src/multiboot.rs
+@@ -0,0 +1,148 @@
++//! The UEFI boot menu on piano, as `piano-multiboot` tells of it: whether
++//! the ESP, Visor and the selector in each boot slot are there, and the
++//! systems Visor offers.
++
++/// Where the recovery carries the UEFI's zips.
++pub const ZIPS: &str = "/system/etc/piano-uefi";
++/// The tool that reads and changes the boot menu.
++pub const TOOL: &str = "/system/bin/piano-multiboot";
++
++/// What the boot menu is, as one reading found it.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct Multiboot {
++    /// `installed`, `broken` (some of it is missing, as after a ROM flash)
++    /// or `absent`.
++    pub state: String,
++    pub esp: bool,
++    pub visor: bool,
++    /// The UEFI this recovery carries is newer than the one installed.
++    pub visor_update: bool,
++    pub selector_a: Option<bool>,
++    pub selector_b: Option<bool>,
++    /// The title Visor starts when nothing is chosen.
++    pub default: String,
++    pub systems: Vec<System>,
++}
++
++/// A system Visor offers.
++#[derive(Clone, Debug, PartialEq)]
++pub struct System {
++    /// `entry` (a Boot Loader Spec file), `linux` or `windows`.
++    pub kind: String,
++    pub title: String,
++}
++
++/// The zips the recovery carries, one for each change to the boot menu.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Zip {
++    Install,
++    Uninstall,
++    UninstallClean,
++}
++
++impl Zip {
++    pub fn path(self) -> String {
++        let name = match self {
++            Zip::Install => "installer.zip",
++            Zip::Uninstall => "uninstall.zip",
++            Zip::UninstallClean => "uninstall-clean.zip",
++        };
++        format!("{ZIPS}/{name}")
++    }
++}
++
++/// Whether this recovery carries the tool, as only piano's does.
++pub fn present() -> bool {
++    std::path::Path::new(TOOL).exists()
++}
++
++/// Whether a package of this name is one of the UEFI's own zips, after
++/// which the UEFI is not put back: one of them may have just removed it.
++pub fn is_uefi_zip(name: &str) -> bool {
++    matches!(name, "installer.zip" | "uninstall.zip" | "uninstall-clean.zip")
++}
++
++fn yes(v: &str) -> Option<bool> {
++    match v {
++        "yes" => Some(true),
++        "no" => Some(false),
++        _ => None,
++    }
++}
++
++impl Multiboot {
++    /// Read what `piano-multiboot status` and `piano-multiboot list` said.
++    pub fn parse(status: &str, list: &str) -> Multiboot {
++        let mut m = Multiboot::default();
++        for line in status.lines() {
++            let Some((key, value)) = line.split_once('=') else { continue };
++            match key {
++                "state" => m.state = value.to_string(),
++                "esp" => m.esp = value != "no",
++                "visor" => m.visor = value == "yes",
++                "visor_update" => m.visor_update = value == "yes",
++                "selector_a" => m.selector_a = yes(value),
++                "selector_b" => m.selector_b = yes(value),
++                "default" => m.default = value.to_string(),
++                _ => {}
++            }
++        }
++        for line in list.lines() {
++            let mut parts = line.splitn(3, '|');
++            if let (Some(kind), Some(title)) = (parts.next(), parts.next())
++                && !title.is_empty()
++            {
++                m.systems.push(System { kind: kind.to_string(), title: title.to_string() });
++            }
++        }
++        m
++    }
++
++    /// The words for its state.
++    pub fn state_label(&self) -> &'static str {
++        match self.state.as_str() {
++            "installed" => "Installed",
++            "broken" => "Needs repair",
++            _ => "Not installed",
++        }
++    }
++
++    /// What installing the zip the recovery carries does now.
++    pub fn install_label(&self) -> &'static str {
++        match self.state.as_str() {
++            "absent" | "" => "Install UEFI",
++            "broken" => "Repair UEFI",
++            _ if self.visor_update => "Update UEFI",
++            _ => "Reinstall UEFI",
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const STATUS: &str = "esp=/dev/block/sda35\nvisor=yes\nvisor_update=no\ndefault=Android\n\
++        selector_a=yes\nselector_b=no\nslot=_b\nstate=broken\nbundle_uefi_run=1\n";
++    const LIST: &str = "entry|Android|android.conf\nlinux|arch|EFI/Linux/arch.efi\nwindows|Windows|EFI/Microsoft/Boot/bootmgfw.efi\n";
++
++    #[test]
++    fn reads_what_the_tool_says() {
++        let m = Multiboot::parse(STATUS, LIST);
++        assert!(m.esp && m.visor && !m.visor_update);
++        assert_eq!((m.selector_a, m.selector_b), (Some(true), Some(false)));
++        assert_eq!(m.default, "Android");
++        assert_eq!(m.state_label(), "Needs repair");
++        assert_eq!(m.install_label(), "Repair UEFI");
++        let titles: Vec<&str> = m.systems.iter().map(|s| s.title.as_str()).collect();
++        assert_eq!(titles, ["Android", "arch", "Windows"]);
++    }
++
++    #[test]
++    fn nothing_there_offers_an_install() {
++        let m = Multiboot::parse("esp=no\nvisor=no\nselector_a=no\nselector_b=no\nstate=absent\n", "");
++        assert!(!m.esp && m.systems.is_empty());
++        assert_eq!(m.install_label(), "Install UEFI");
++        assert_eq!(Multiboot::parse("state=installed\nvisor_update=yes", "").install_label(), "Update UEFI");
++    }
++}
+diff --git a/crates/skyward-ui/src/pages.rs b/crates/skyward-ui/src/pages.rs
+index 7c85bfb..68fb362 100644
+--- a/crates/skyward-ui/src/pages.rs
++++ b/crates/skyward-ui/src/pages.rs
+@@ -104,6 +104,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
+         Screen::FontLicense => font_license(cx),
+         Screen::Slot => slot(cx),
+         Screen::Systems => systems(cx),
++        Screen::Multiboot => multiboot(cx),
+         Screen::Fastboot => fastboot(cx),
+         Screen::Erase => erase(cx),
+         Screen::CantStart => cant_start(cx),
+@@ -1338,6 +1339,14 @@ fn installing_on(cx: &Ctx, mut c: Canvas) -> (Canvas, Vec<Hit>, Option<Rows>, f3
+             if let Some(note) = fmt::snapshot_script_note(l, &i.snapshot) {
+                 y = widgets::footnote(&mut c, t, f, y, note);
+             }
++            if crate::multiboot::present() && !crate::multiboot::is_uefi_zip(name) {
++                let keep = widgets::list(&mut c, t, f, y + t.m.dp(12.0), &[Row::new("Keep UEFI")
++                    .subtitle("Put the UEFI back into the boot slots after this zip, if it was installed")
++                    .icon(BLUE, Icon::Systems)
++                    .trail(Trail::Switch(s.keep_uefi))]);
++                out.extend(hits(&keep.rows, &[Action::KeepUefi]));
++                y = keep.bottom;
++            }
+             let (label, danger) = confirm_label(Confirm::RunScript, cx.state);
+             let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
+             out.push(Hit { rect: track, action: Action::Confirm(Confirm::RunScript) });
+@@ -2314,7 +2323,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
+         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
+         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
+         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
+-        Row::new("Multiboot (UEFI)").icon(BLUE, Icon::Systems),
++        Row::new("Multiboot (UEFI)").icon(BLUE, Icon::Systems).trail(Trail::Arrow),
+     ]);
+     let out = hits(&tools.rows, &[
+         Action::Open(Screen::Files),
+@@ -2323,7 +2332,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
+         Action::Open(Screen::Filesystems),
+         Action::Open(Screen::Logs),
+         Action::Open(Screen::Update),
+-        Action::OpenMultiboot,
++        Action::Open(Screen::Multiboot),
+     ]);
+     Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)
+ }
+@@ -3832,6 +3841,86 @@ pub fn slot(cx: &Ctx) -> Frame {
+ /// other and swiping writes its boot images into the slot that starts
+ /// next, and restarts into it. Under them, the second system, and removing
+ /// it.
++/// The UEFI boot menu: what of it is there, installing, repairing or
++/// removing it with the zips the recovery carries, and the system Visor
++/// starts by default.
++pub fn multiboot(cx: &Ctx) -> Frame {
++    let (t, f, s) = (cx.t, cx.f, cx.state);
++    let mut c = long_page(cx);
++    let mut out = Vec::new();
++    let top = t.m.content_top;
++    let title = "Multiboot";
++    let mb = match &s.multiboot {
++        None => {
++            let y = widgets::progress_card(&mut c, t, f, top, "Checking the UEFI", "Looking at the ESP and both boot slots", None);
++            return Frame::new(t, fit(c, t, y), out, title, top);
++        }
++        Some(Err(why)) => {
++            let list = widgets::list(&mut c, t, f, top, &[Row::new("Could not check the UEFI").trail(Trail::None)]);
++            let y = widgets::footnote(&mut c, t, f, list.bottom, why);
++            return Frame::new(t, fit(c, t, y), out, title, top);
++        }
++        Some(Ok(mb)) => mb,
++    };
++    let word = |v: Option<bool>| match v {
++        Some(true) => "Patched",
++        Some(false) => "Not patched",
++        None => "Unknown",
++    };
++    let state_color = match mb.state.as_str() {
++        "installed" => GREEN,
++        "broken" => ORANGE,
++        _ => BLUE,
++    };
++    let y = widgets::section_first(&mut c, t, f, top, "UEFI");
++    let status = widgets::list(&mut c, t, f, y, &[
++        Row::new("Status").icon(state_color, Icon::Systems).trail(Trail::Text(mb.state_label())),
++        Row::new("ESP partition").trail(Trail::Text(if mb.esp { "Found" } else { "None" })),
++        Row::new("Boot menu (Visor)").trail(Trail::Text(match (mb.visor, mb.visor_update) {
++            (false, _) => "Not installed",
++            (true, true) => "Update available",
++            (true, false) => "Installed",
++        })),
++        Row::new("Boot slot A").trail(Trail::Text(word(mb.selector_a))),
++        Row::new("Boot slot B").trail(Trail::Text(word(mb.selector_b))),
++    ]);
++    let y = widgets::section(&mut c, t, f, status.bottom, "Manage");
++    let mut rows = vec![Row::new(mb.install_label()).icon(GREEN, Icon::Install).trail(Trail::Arrow)];
++    let mut acts = vec![Action::MultibootZip(crate::multiboot::Zip::Install)];
++    if mb.state != "absent" {
++        rows.push(Row::new("Remove UEFI").subtitle("Keeps the ESP partition").icon(RED, Icon::Wipe).trail(Trail::Arrow));
++        acts.push(Action::MultibootZip(crate::multiboot::Zip::Uninstall));
++        rows.push(Row::new("Remove UEFI and ESP").subtitle("Gives the space back to data").icon(RED, Icon::Wipe).trail(Trail::Arrow));
++        acts.push(Action::MultibootZip(crate::multiboot::Zip::UninstallClean));
++    }
++    rows.push(Row::new("UEFI zips").subtitle(crate::multiboot::ZIPS).icon(BLUE, Icon::Mount).trail(Trail::Arrow));
++    acts.push(Action::OpenMultiboot);
++    let manage = widgets::list(&mut c, t, f, y, &rows);
++    out.extend(hits(&manage.rows, &acts));
++    let mut y = manage.bottom;
++    if mb.visor && !mb.systems.is_empty() {
++        let head = widgets::section(&mut c, t, f, y, "Starts by default");
++        let rows: Vec<Row> = mb
++            .systems
++            .iter()
++            .map(|system| {
++                let kind = match system.kind.as_str() {
++                    "linux" => "Linux",
++                    "windows" => "Windows",
++                    _ => "Boot entry",
++                };
++                Row::new(&system.title).subtitle(kind).trail(Trail::Check(system.title == mb.default))
++            })
++            .collect();
++        let list = widgets::list(&mut c, t, f, head, &rows);
++        let acts: Vec<Action> = (0..rows.len()).map(|i| Action::MultibootDefault(i as u8)).collect();
++        out.extend(hits(&list.rows, &acts));
++        y = list.bottom;
++    }
++    let y = widgets::footnote(&mut c, t, f, y, "At the Mi logo, hold volume up for recovery or volume down for fastboot. Installing saves the old boot images in internal storage, so decrypt data first.");
++    Frame::new(t, fit(c, t, y), out, title, top)
++}
++
+ pub fn systems(cx: &Ctx) -> Frame {
+     let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
+     let mut c = long_page(cx);
+diff --git a/crates/skyward/src/ui.rs b/crates/skyward/src/ui.rs
+index 3eb8cb1..705e05f 100644
+--- a/crates/skyward/src/ui.rs
++++ b/crates/skyward/src/ui.rs
+@@ -1380,6 +1380,8 @@ struct Pages<'a> {
+     merger: Option<merge::Merger>,
+     /// The second system's work, on a phone that can hold one.
+     systems_worker: Option<systems::Worker>,
++    /// Reading, or changing, the UEFI boot menu for its page.
++    multiboot: Option<skyward_sys::worker::Worker<(Result<skyward_ui::multiboot::Multiboot, String>, Option<String>)>>,
+     /// A switch the system asked for, under way; then the phone starts the
+     /// system switched to.
+     switch_asked: bool,
+@@ -1654,6 +1656,7 @@ impl<'a> Pages<'a> {
+             backuper: None,
+             merger: None,
+             systems_worker,
++            multiboot: None,
+             switch_asked: false,
+             switched: false,
+             servers: Arc::new(Mutex::new(Vec::new())),
+@@ -1871,6 +1874,7 @@ impl<'a> Pages<'a> {
+         self.backup_told(now);
+         self.merge_told(now)?;
+         self.systems_told(now)?;
++        self.multiboot_told(now);
+         self.wlan_told(now)?;
+         self.keep_settings(now)?;
+         self.updates_told(now)?;
+@@ -2082,6 +2086,9 @@ impl<'a> Pages<'a> {
+         if let Some(s) = &self.systems_worker {
+             fds.push(s.fd());
+         }
++        if let Some(m) = &self.multiboot {
++            fds.push(m.fd());
++        }
+         fds.push(self.readings.fd());
+         wait(&fds, timeout)
+     }
+@@ -2175,7 +2182,28 @@ impl Pages<'_> {
+                 Told::Reboot(target) => self.rescue_leaves = Some(rescue_target(target)),
+                 _ => {}
+             }
++            // A package that wrote the boot slots took the UEFI's selector
++            // out of them; it goes back in where the UEFI was installed,
++            // unless asked not to or the package was one of its own zips.
++            let keep_uefi = self.app.state.keep_uefi
++                && skyward_ui::multiboot::present()
++                && !self.app.state.package_name.as_deref().is_some_and(skyward_ui::multiboot::is_uefi_zip)
++                && match &ev {
++                    Told::Done(o) | Told::Finished(o) => {
++                        matches!(o, Outcome::Installed { .. } | Outcome::Ran { .. } | Outcome::Flashed { .. })
++                    }
++                    _ => false,
++                };
+             self.app.install(ev, now);
++            if keep_uefi {
++                // Before anything restarts the phone, so it waits.
++                let said = match multiboot_tool(&["keep"]) {
++                    Ok(out) => out.trim().to_string(),
++                    Err(why) => format!("UEFI not put back: {why}"),
++                };
++                skyward_sys::kmsg(&format!("keep uefi: {said}"))?;
++                self.app.report(&said, now);
++            }
+             if finished {
+                 self.installer = None;
+                 self.sideloading = false;
+@@ -2445,6 +2473,40 @@ impl Pages<'_> {
+         Ok(())
+     }
+ 
++    /// Read the UEFI boot menu on a thread of its own, first having Visor
++    /// start `default` by default where one is given. One at a time.
++    fn read_multiboot(&mut self, default: Option<String>) -> Result<()> {
++        if self.multiboot.is_some() {
++            return Ok(());
++        }
++        self.multiboot = Some(skyward_sys::worker::Worker::start("multiboot", move |tell| {
++            let said = default.map(|title| match multiboot_tool(&["default", &title]) {
++                Ok(out) => out.trim().to_string(),
++                Err(why) => why,
++            });
++            let read = multiboot_tool(&["status"]).map(|status| {
++                let list = multiboot_tool(&["list"]).unwrap_or_default();
++                skyward_ui::multiboot::Multiboot::parse(&status, &list)
++            });
++            tell.tell((read, said));
++        })?);
++        Ok(())
++    }
++
++    /// What reading the UEFI boot menu told.
++    fn multiboot_told(&mut self, now: u64) {
++        let Some(worker) = &self.multiboot else { return };
++        // Whether it ended is asked first: what it told before ending is
++        // then all in the events taken next.
++        let ended = worker.ended();
++        for (read, said) in worker.events() {
++            self.app.set_multiboot(read, said, now);
++        }
++        if ended {
++            self.multiboot = None;
++        }
++    }
++
+     /// What the work on the two systems told.
+     fn systems_told(&mut self, now: u64) -> Result<()> {
+         let Some(worker) = &mut self.systems_worker else { return Ok(()) };
+@@ -2907,6 +2969,8 @@ impl Pages<'_> {
+             Effect::ReadSlots => self.app.set_boot_slots(read_slots()),
+             Effect::SetSlot(slot) => self.app.slot_switched(set_slot(slot), now),
+             Effect::ReadSystems => self.systems()?.send(systems::Task::Read),
++            Effect::ReadMultiboot => self.read_multiboot(None)?,
++            Effect::SetMultibootDefault(title) => self.read_multiboot(Some(title))?,
+             // An install still under way may yet write the boot
+             // partitions; a switch waits for it.
+             Effect::SwitchSystem(to) => {
+@@ -3552,3 +3616,16 @@ mod tests {
+         fs::remove_dir_all(&into).unwrap();
+     }
+ }
++
++/// Run the UEFI boot menu's tool with `args`: what it printed, or what it
++/// said went wrong.
++fn multiboot_tool(args: &[&str]) -> std::result::Result<String, String> {
++    let tool = skyward_ui::multiboot::TOOL;
++    let out = std::process::Command::new(tool).args(args).output().map_err(|e| format!("{tool}: {e}"))?;
++    if out.status.success() {
++        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
++    } else {
++        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
++        Err(if err.is_empty() { format!("{tool} {} failed", args.join(" ")) } else { err })
++    }
++}
+-- 
+2.43.0
+
