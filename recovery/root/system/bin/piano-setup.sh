@@ -116,18 +116,45 @@ for f in /firmware/image/adsp*; do
     [ -f "${f}" ] || continue
     cp "${f}" /lib/firmware/ && chmod 0644 "/lib/firmware/${f##*/}"
 done
-if [ -e /sys/kernel/boot_adsp/boot ]; then
-    echo 1 > /sys/kernel/boot_adsp/boot
-else
+# HyperOS 4 exposes boot_adsp even when that loader cannot read the
+# ADSP state. Use the named remote processor directly when available.
+start_adsp() {
     for r in /sys/class/remoteproc/remoteproc*; do
+        [ -r "${r}/name" ] || continue
         [ "$(cat "${r}/name")" = 3000000.remoteproc-adsp ] || continue
-        [ "$(cat "${r}/state")" = running ] || echo start > "${r}/state"
+        state=$(cat "${r}/state")
+        [ "$state" = running ] && return 0
+        if [ "$state" != offline ]; then
+            log_msg "skipping ADSP start in state $state"
+            return 1
+        fi
+        if echo start > "${r}/state"; then
+            log_msg "ADSP start requested via remoteproc"
+            return 0
+        fi
+        log_msg "cannot start ADSP via remoteproc"
+        break
     done
-fi
+    # Older kernels may only expose the Qualcomm loader.
+    if [ -e /sys/kernel/boot_adsp/boot ] && echo 1 > /sys/kernel/boot_adsp/boot; then
+        log_msg "ADSP start requested via boot_adsp"
+        return 0
+    fi
+    log_msg "no working ADSP loader"
+    return 1
+}
+start_adsp
 
 # KeyMint first: metadata decryption needs only KeyMint, and TWRP gives it a
 # limited wait.
 start_service vendor.keymint-qti
+# OrangeFox decrypts once this says how KeyMint went: ready, or failed, so a
+# KeyMint that will not come is not waited for.
+if [ "$(getprop init.svc.vendor.keymint-qti)" = running ]; then
+    setprop piano.keymint ready
+else
+    setprop piano.keymint failed
+fi
 start_service vendor.gatekeeper_default
 # ssgtzd loads the Weaver trusted app. Without a lock screen credential the
 # recovery reads the Weaver slot as soon as it starts; if Weaver opens its

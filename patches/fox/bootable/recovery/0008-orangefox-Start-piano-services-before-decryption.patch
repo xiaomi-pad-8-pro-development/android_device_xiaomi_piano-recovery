@@ -1,0 +1,59 @@
+From e3a68ab2f27707bb5114116664d7f443bb845c64 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 13:50:46 +0800
+Subject: [PATCH] orangefox: Start piano services before decryption
+
+OrangeFox sets twrp.modules.loaded but never signals twrp.storage.ready,
+which leaves keystore2 waiting for KeyMint and blocks the PIN screen.
+Signal it once Process_Fstab releases vendor and odm, before
+Setup_Fstab_Partitions asks for metadata decryption, and wait for
+piano.setup to report KeyMint as ready or failed, so a KeyMint that
+cannot start is not waited for. Leave fastbootd alone.
+---
+ twrp.cpp | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/twrp.cpp b/twrp.cpp
+index 5579974..6534379 100644
+--- a/twrp.cpp
++++ b/twrp.cpp
+@@ -29,6 +29,7 @@
+ #include <signal.h>
+ #include <thread>
+ #include <chrono>
++#include <android-base/properties.h>
+ #include "recovery_utils/battery_utils.h"
+ #include "gui/twmsg.h"
+ #include "cutils/properties.h"
+@@ -530,6 +531,27 @@ int main(int argc, char **argv) {
+ 		return -1;
+ 	}
+ 
++	// Process_Fstab has released the installed vendor and odm. Start the
++	// secure services before Setup_Fstab_Partitions tries to decrypt data,
++	// and wait for piano.setup to say how KeyMint went: ready, or failed,
++	// which goes on at once. The limit only covers piano.setup itself
++	// stopping before it says, after its own tries (up to 30 s a service).
++	if (!startup.Get_Fastboot_Mode()) {
++		if (!android::base::SetProperty("twrp.storage.ready", "1")) {
++			LOGERR("Failed to signal storage readiness to piano.setup\n");
++		} else {
++			const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(60);
++			std::string keymint;
++			while ((keymint = android::base::GetProperty("piano.keymint", "")).empty() &&
++			       std::chrono::steady_clock::now() < limit)
++				std::this_thread::sleep_for(std::chrono::milliseconds(100));
++			if (keymint.empty())
++				LOGERR("piano.setup did not report KeyMint; decrypting without waiting longer\n");
++			else if (keymint != "ready")
++				LOGINFO("KeyMint did not start; data may stay locked\n");
++		}
++	}
++
+ 	// Set the props for OrangeFox dynamic partitions
+ 	//PartitionManager.Fox_Set_Dynamic_Partition_Props();
+ 
+-- 
+2.54.0 (Apple Git-157)
+
