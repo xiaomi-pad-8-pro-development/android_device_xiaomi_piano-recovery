@@ -58,8 +58,8 @@ recovery/root/                    their ramdisk: our scripts and rc files,
                                   and the stock files listed below
 proprietary-files.txt             the stock files, and where each one goes
 proprietary-files.sha1            what each one is
-patches/common/                   recovery source fixes for every build
-patches/{twrp,classic,yarp,fox}/  fixes for one recovery
+patches/{common,twrp,classic,yarp,fox}/
+                                  recovery source fixes, by recovery
 skyward/                          Skyward: device file, patches, build script
 tools/                            extract-files.py, apply-patches.sh, ci-sync.sh
 ```

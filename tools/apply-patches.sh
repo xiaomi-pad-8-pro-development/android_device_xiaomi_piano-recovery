@@ -3,7 +3,8 @@
 #
 # patches/<set>/<project path>/*.patch, by set:
 #   common   every build
-#   twrp     TWRP and YARP, whose bootable/recovery OrangeFox replaces
+#   twrp     TWRP and YARP, whose bootable/recovery and update_engine
+#            OrangeFox replaces with its own
 #   classic  classic TWRP only (YARP already has them)
 #   yarp     YARP only (PIANO_YARP=1), for its GUI2 code
 #   fox      OrangeFox only (PIANO_FOX=1)
@@ -20,6 +21,7 @@ else
 fi
 for set in $sets; do
     patches=$tree/patches/$set
+    [ -d "$patches" ] || continue
     find "$patches" -name '*.patch' | sort | while read -r f; do
         p=$(dirname "${f#"$patches"/}")
         git -C "$p" apply --reverse --check "$f" 2>/dev/null && continue
