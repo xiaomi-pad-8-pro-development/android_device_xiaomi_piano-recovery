@@ -142,7 +142,7 @@ jobs:
     timeout-minutes: 120
     env:
       NDK: android-ndk-r29
-      NDK_SHA256: NDK_SHA256_PENDING
+      NDK_SHA256: 4abbbcdc842f3d4879206e9695d52709603e52dd68d3c1fff04b3b5e7a308ecf
     steps:
       - name: Check out the device tree
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
