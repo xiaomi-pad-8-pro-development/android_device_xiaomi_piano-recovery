@@ -49,6 +49,27 @@ levels before KeyMint starts, so KeyMint never upgrades the ROM's keys.
 Skyward carries none: it runs the installed ROM's own. It carries only
 Xiaomi's touch launcher, which HyperOS installs and custom ROMs leave out.
 
+## Multiboot
+
+Every recovery here carries the UEFI of
+[android_device_xiaomi_piano-uefi](https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi)
+(the zips `tools/uefi.lock` pins, in `/system/etc/piano-uefi`) and the same
+script to manage it, `piano-multiboot`:
+
+| Command | What it does |
+| --- | --- |
+| `status` | Is there an ESP, is Visor on it, and do boot_a/boot_b carry the selector |
+| `list` | Visor's entries |
+| `default TITLE` | The entry Visor starts when its timer ends |
+| `remove-entry FILE` | Deletes an entry (never Android); a copy is kept |
+| `install` | Installs, updates or repairs the UEFI (after a ROM flash took the selector out) |
+| `uninstall` | Takes the selector out of boot_a/boot_b; the ESP and its systems stay |
+| `uninstall-full` | Also deletes the ESP the installer made and gives its room back to data |
+| `backup-esp` | Copies the ESP's files to the storage |
+
+Changes need the data partition decrypted: the boot, partition table and
+ESP backups go to `/sdcard/piano-uefi`.
+
 ## Layout
 
 ```
@@ -61,7 +82,8 @@ proprietary-files.sha1            what each one is
 patches/{common,twrp,classic,yarp,fox}/
                                   recovery source fixes, by recovery
 skyward/                          Skyward: device file, patches, build script
-tools/                            extract-files.py, apply-patches.sh, ci-sync.sh
+tools/                            extract-files.py, apply-patches.sh, ci-sync.sh,
+                                  fetch-uefi.sh and uefi.lock (the bundled UEFI)
 ```
 
 `skyward/` is AGPL-3.0 like Skyward itself; the rest is Apache-2.0.

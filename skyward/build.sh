@@ -32,6 +32,9 @@ TOUCH_REPORT=$HERE/../recovery/root/vendor/bin/touch_report
 # installed vendor and odm are mounted over both and their own copies are
 # used; these keep touch working when no system is installed.
 TOUCH_LIBS=$HERE/../recovery/root/odm/lib64
+# The Multiboot menu: the script every recovery here shares, and the UEFI
+# zips it installs, which tools/fetch-uefi.sh puts in $OUT/piano-uefi.
+MULTIBOOT=$HERE/../recovery/root/system/bin/piano-multiboot
 
 : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the Android NDK r29}"
 command -v cargo-ndk >/dev/null || { echo "cargo-ndk is missing: cargo install cargo-ndk" >&2; exit 1; }
@@ -62,6 +65,11 @@ if [ ! -f "$STOCK" ]; then
 fi
 
 IMG=$OUT/skyward-${TAG#v}-$RELEASE-ALXP-piano.img
+[ -f "$OUT/piano-uefi/installer.zip" ] || "$HERE/../tools/fetch-uefi.sh" "$OUT/piano-uefi"
+uefi=(--file "system/bin/piano-multiboot=$MULTIBOOT")
+for f in installer.zip uninstall.zip uninstall-clean.zip SOURCE; do
+    uefi+=(--file "system/etc/piano-uefi/$f=$OUT/piano-uefi/$f")
+done
 libs=()
 for lib in libtouchreport libtouchreport_alg libtouchreport_hal libtouchreport_sensor libtensorflowlite_touch_c; do
     libs+=(--file "vendor/odm/lib64/$lib.so=$TOUCH_LIBS/$lib.so")
@@ -77,6 +85,7 @@ done
     --mono-license resources/fonts/KirkMono-OFL.txt \
     --file system/bin/touch_report="$TOUCH_REPORT" \
     "${libs[@]}" \
+    "${uefi[@]}" \
     --out "$IMG"
 "$PACK" list "$IMG" > "$OUT/contents.txt"
 head -3 "$OUT/contents.txt"

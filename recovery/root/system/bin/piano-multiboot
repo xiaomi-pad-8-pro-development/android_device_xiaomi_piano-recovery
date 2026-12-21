@@ -1,0 +1,195 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Multiboot for the Xiaomi Pad 8 Pro, the same in every recovery here
+# (TWRP, OrangeFox, YARP and Skyward). It checks for the ESP, Visor and the
+# selector in boot_a/boot_b, lists Visor's entries, and installs, repairs or
+# removes the UEFI with the zips of android_device_xiaomi_piano-uefi that the
+# recovery carries in /system/etc/piano-uefi. The zips do the work; this only
+# finds out what is there and picks the zip.
+#
+#   piano-multiboot status              what is installed, as key=value lines
+#   piano-multiboot list                Visor's entries: kind|title|file
+#   piano-multiboot default TITLE       start TITLE when Visor's timer ends
+#   piano-multiboot remove-entry FILE   delete loader/entries/FILE (not Android)
+#   piano-multiboot install             install, update or repair the UEFI
+#   piano-multiboot uninstall           take the selector out of boot_a/boot_b
+#   piano-multiboot uninstall-full      also delete the ESP this UEFI made
+#   piano-multiboot backup-esp          copy the ESP's files to the storage
+#
+# Changes need a decrypted data partition, where the backups go. Nothing here
+# needs awk: a recovery without a system has none.
+
+BUNDLE=${PIANO_UEFI_BUNDLE:-/system/etc/piano-uefi}
+DISK=/dev/block/sda
+WORK=/tmp/piano-multiboot
+MAGIC=PIANO-UEFI-SEL1
+STORE=/sdcard/piano-uefi
+
+die() { echo "Error: $*" >&2; exit 1; }
+say() { echo "$*"; }
+
+# The ESP's partition number, from the bundled tool that the installer also
+# asks, so both agree on which partition it is; 0 if there is none.
+esp_index() {
+	[ -f "$BUNDLE/installer.zip" ] || die "no UEFI in this recovery ($BUNDLE)"
+	mkdir -p "$WORK"
+	[ -x "$WORK/piano-esp" ] || {
+		unzip -o -q "$BUNDLE/installer.zip" piano-esp -d "$WORK" && chmod 755 "$WORK/piano-esp"
+	} || die "cannot unpack piano-esp"
+	idx=$("$WORK/piano-esp" inspect "$DISK" 2>"$WORK/esp.log") ||
+		die "cannot read the partition table: $(cat "$WORK/esp.log")"
+	case "$idx" in ''|*[!0-9]*) die "unexpected ESP number '$idx'" ;; esac
+	echo "$idx"
+}
+
+ESP_MNT=
+ESP_OWN=0
+esp_mount() { # $1 = ro or rw
+	idx=$(esp_index) || exit 1
+	[ "$idx" != 0 ] || return 1
+	dev=$DISK$idx
+	ESP_MNT=$WORK/esp
+	mkdir -p "$ESP_MNT"
+	umount "$ESP_MNT" 2>/dev/null
+	mount -t vfat -o "$1" "$dev" "$ESP_MNT" || die "the ESP ($dev) is not a FAT filesystem"
+	ESP_OWN=1
+}
+esp_umount() {
+	[ "$ESP_OWN" = 1 ] || return 0
+	sync
+	umount "$ESP_MNT" && ESP_OWN=0
+}
+trap 'esp_umount' EXIT
+
+has_selector() { # $1 = slot suffix
+	dev=/dev/block/by-name/boot$1
+	[ -e "$dev" ] || { echo none; return; }
+	if grep -q "$MAGIC" "$dev" 2>/dev/null; then echo yes; else echo no; fi
+}
+
+need_data() {
+	[ -d /sdcard/Android ] || [ -d /data/media/0/Android ] ||
+		die "decrypt the data partition first: backups are kept on it"
+}
+
+zip_run() { # $1 = zip name in the bundle
+	zip=$BUNDLE/$1
+	[ -f "$zip" ] || die "no $1 in this recovery"
+	need_data
+	rm -rf "$WORK/run"
+	mkdir -p "$WORK/run"
+	unzip -o -q "$zip" META-INF/com/google/android/update-binary -d "$WORK/run" ||
+		die "cannot unpack $1"
+	# The script prints to the file descriptor it is given, as recoveries
+	# run it; give it ours and keep only its words.
+	sh "$WORK/run/META-INF/com/google/android/update-binary" 3 1 "$zip" >"$WORK/run.log" 2>&1
+	rc=$?
+	sed -n 's/^ui_print //p' "$WORK/run.log"
+	[ "$rc" = 0 ] || die "the UEFI zip stopped (code $rc); its log is $WORK/run.log"
+}
+
+entry_title() { sed -n 's/^title[[:space:]]\{1,\}//p' "$1" | head -n 1; }
+
+cmd_status() {
+	idx=$(esp_index) || exit 1
+	say "esp=$([ "$idx" = 0 ] && echo no || echo "$DISK$idx")"
+	visor=no; installed=; default=
+	if [ "$idx" != 0 ] && esp_mount ro; then
+		[ -f "$ESP_MNT/EFI/BOOT/BOOTAA64.EFI" ] && [ -f "$ESP_MNT/EFI/visor/boot.conf" ] && visor=yes
+		[ "$visor" = yes ] && installed=$(sha256sum "$ESP_MNT/EFI/BOOT/BOOTAA64.EFI" | cut -d' ' -f1)
+		default=$(sed -n 's/^default=//p' "$ESP_MNT/EFI/visor/boot.conf" 2>/dev/null | head -n 1)
+		esp_umount
+	fi
+	say "visor=$visor"
+	bundled=$(unzip -p "$BUNDLE/installer.zip" esp/EFI/BOOT/BOOTAA64.EFI 2>/dev/null | sha256sum | cut -d' ' -f1)
+	if [ "$visor" = no ]; then update=no
+	elif [ "$installed" = "$bundled" ]; then update=no
+	else update=yes; fi
+	say "visor_update=$update"
+	say "default=$default"
+	a=$(has_selector _a); b=$(has_selector _b)
+	say "selector_a=$a"
+	say "selector_b=$b"
+	slot=$(getprop ro.boot.slot_suffix)
+	say "slot=${slot:-unknown}"
+	# What the menu offers: install when nothing is there, repair when the
+	# ESP is but a ROM flash took the selector out of a boot image.
+	if [ "$visor" = no ] && [ "$a" != yes ] && [ "$b" != yes ]; then
+		say "state=absent"
+	elif [ "$visor" = yes ] && [ "$a" != no ] && [ "$b" != no ]; then
+		say "state=installed"
+	else
+		say "state=broken"
+	fi
+	[ -f "$BUNDLE/SOURCE" ] && sed 's/^/bundle_/' "$BUNDLE/SOURCE"
+}
+
+list_entries() { # on the mounted ESP
+	for f in "$ESP_MNT"/loader/entries/*.conf; do
+		[ -f "$f" ] || continue
+		say "entry|$(entry_title "$f")|$(basename "$f")"
+	done
+	# What Visor finds without an entry file.
+	for f in "$ESP_MNT"/EFI/Linux/*.efi; do
+		[ -f "$f" ] && say "linux|$(basename "$f" .efi)|EFI/Linux/$(basename "$f")"
+	done
+	[ -f "$ESP_MNT/EFI/Microsoft/Boot/bootmgfw.efi" ] &&
+		say "windows|Windows|EFI/Microsoft/Boot/bootmgfw.efi"
+	return 0
+}
+
+cmd_list() {
+	esp_mount ro || die "no ESP: install the UEFI first"
+	list_entries
+}
+
+cmd_default() {
+	[ -n "$1" ] || die "which entry? give its title"
+	case "$1" in *[\\/\&]*) die "a title with / \\ or & is not supported" ;; esac
+	esp_mount rw || die "no ESP: install the UEFI first"
+	conf=$ESP_MNT/EFI/visor/boot.conf
+	[ -f "$conf" ] || die "Visor is not on the ESP"
+	list_entries | cut -d'|' -f2 | grep -qxF "$1" || die "Visor has no entry titled '$1'"
+	cp "$conf" "$conf.bak" || die "cannot back up boot.conf"
+	if grep -q '^default=' "$conf"; then
+		sed -i "s/^default=.*/default=$1/" "$conf"
+	else
+		echo "default=$1" >> "$conf"
+	fi || die "cannot write boot.conf"
+	say "Visor starts '$1' by default."
+}
+
+cmd_remove_entry() {
+	case "$1" in
+	''|*/*|.*) die "give an entry file from 'list', such as linux.conf" ;;
+	android.conf) die "the Android entry stays" ;;
+	esac
+	esp_mount rw || die "no ESP: install the UEFI first"
+	[ -f "$ESP_MNT/loader/entries/$1" ] || die "no entry $1"
+	need_data
+	mkdir -p "$STORE" && cp "$ESP_MNT/loader/entries/$1" "$STORE/$1.removed-$(date +%s)" ||
+		die "cannot keep a copy of $1"
+	rm "$ESP_MNT/loader/entries/$1" || die "cannot delete $1"
+	say "Removed $1; a copy is in $STORE."
+}
+
+cmd_backup_esp() {
+	need_data
+	esp_mount ro || die "no ESP to back up"
+	out=$STORE/esp-$(date +%Y%m%d-%H%M%S).tar
+	mkdir -p "$STORE" && tar -cf "$out" -C "$ESP_MNT" . || die "cannot back up the ESP"
+	say "ESP backed up to $out"
+}
+
+case "$1" in
+status) cmd_status ;;
+list) cmd_list ;;
+default) shift; cmd_default "$*" ;;
+remove-entry) cmd_remove_entry "$2" ;;
+backup-esp) cmd_backup_esp ;;
+install) zip_run installer.zip ;;
+uninstall) zip_run uninstall.zip ;;
+uninstall-full) zip_run uninstall-clean.zip ;;
+*) sed -n '11,18s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

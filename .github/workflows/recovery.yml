@@ -93,6 +93,11 @@ jobs:
           rsync -a --exclude=.git device-tree/ src/device/xiaomi/piano/
           df -h src
 
+      - name: Bundle the UEFI for the Multiboot menu
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: device-tree/tools/fetch-uefi.sh src/device/xiaomi/piano/recovery/root/system/etc/piano-uefi
+
       - name: Build
         shell: bash
         run: |
@@ -154,6 +159,11 @@ jobs:
           unzip -q ndk.zip -d "$HOME" && rm ndk.zip
           echo "ANDROID_NDK_HOME=$HOME/$NDK" >> "$GITHUB_ENV"
           cargo install cargo-ndk --locked
+
+      - name: Bundle the UEFI for the Multiboot menu
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/fetch-uefi.sh skyward/out/piano-uefi
 
       - name: Build
         run: skyward/build.sh "$PWD/skyward/out"

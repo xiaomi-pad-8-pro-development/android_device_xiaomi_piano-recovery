@@ -2,3 +2,4 @@ security/
 __pycache__/
 *.img
 skyward/out/
+recovery/root/system/etc/piano-uefi/

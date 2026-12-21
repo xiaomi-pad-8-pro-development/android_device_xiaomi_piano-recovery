@@ -1,0 +1,10 @@
+# The UEFI every recovery here carries for its Multiboot menu: the zips the
+# CI of android_device_xiaomi_piano-uefi built, by run, and what each holds.
+# Raise all of it together after a new UEFI build has been tested.
+repo=xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi
+run=42936604554
+commit=5b0ddb72cd9eb4ba1f9f6955baf0f789746d5e7e
+artifact=piano-uefi
+installer=f9afd14f6c849faa8d297440e51ac23840967062df13104060d8f93d503c6f51
+uninstall=65e412755362097e6665c15c47a847562f930fd5e6ec43bc11e98358f57c8a5c
+uninstall-clean=b8f6996b57062824237c77f412791053f94688d93abc75ed95c576751f999c02
