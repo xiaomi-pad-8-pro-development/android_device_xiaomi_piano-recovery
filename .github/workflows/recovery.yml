@@ -37,9 +37,10 @@ jobs:
 
       - name: Set up the build host
         run: |
+          # gh fetches the UEFI zips; slimhub above removed the runner's copy.
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib \
-            gcc-multilib git git-lfs gnupg gperf lib32ncurses-dev lib32z1-dev liblz4-tool \
+            gcc-multilib gh git git-lfs gnupg gperf lib32ncurses-dev lib32z1-dev liblz4-tool \
             libncurses-dev libssl-dev libxml2-utils lz4 python3 rsync schedtool squashfs-tools \
             unzip xsltproc zip zlib1g-dev
           mkdir -p ~/bin
