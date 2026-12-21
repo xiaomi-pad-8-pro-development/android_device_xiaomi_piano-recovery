@@ -1,0 +1,77 @@
+From 03139d01394039370908c7d930f228aa7f0ce271 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 13:42:11 +0800
+Subject: [PATCH 2/2] piano: Open the UEFI's zips from Advanced
+
+Multiboot (UEFI) in Advanced opens the file page at the zips the
+recovery carries in /system/etc/piano-uefi, where one tapped installs,
+repairs or removes the boot menu as any zip installs.
+---
+ crates/skyward-ui/src/app/act.rs | 4 ++++
+ crates/skyward-ui/src/app/mod.rs | 6 ++++++
+ crates/skyward-ui/src/pages.rs   | 2 ++
+ 3 files changed, 12 insertions(+)
+
+diff --git a/crates/skyward-ui/src/app/act.rs b/crates/skyward-ui/src/app/act.rs
+index 71da674..473eac5 100644
+--- a/crates/skyward-ui/src/app/act.rs
++++ b/crates/skyward-ui/src/app/act.rs
+@@ -21,6 +21,10 @@ impl App {
+                 }
+                 return self.arrive_at(s);
+             }
++            Action::OpenMultiboot => {
++                self.state.files = Folder::new(MULTIBOOT_ZIPS);
++                return self.act(Action::Open(Screen::Files), now);
++            }
+             Action::OpenData => return self.open_data(),
+             Action::Skip => {
+                 if self.stack.len() > self.min_stack() {
+diff --git a/crates/skyward-ui/src/app/mod.rs b/crates/skyward-ui/src/app/mod.rs
+index 35ca597..9841a49 100644
+--- a/crates/skyward-ui/src/app/mod.rs
++++ b/crates/skyward-ui/src/app/mod.rs
+@@ -89,6 +89,9 @@ pub use update::*;
+ pub use wipe::*;
+ pub use wlan::*;
+ 
++/// Where the recovery carries the UEFI's zips, for Multiboot.
++pub const MULTIBOOT_ZIPS: &str = "/system/etc/piano-uefi";
++
+ /// The pages of the recovery.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum Screen {
+@@ -266,6 +269,9 @@ pub enum Confirm {
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub enum Action {
+     Open(Screen),
++    /// The file page, at the UEFI zips the recovery carries: one tapped
++    /// installs, repairs or removes the boot menu.
++    OpenMultiboot,
+     /// Leave the decrypt page for the page it was opened from; the page
+     /// the recovery started on, for the home page without keeping it
+     /// behind.
+diff --git a/crates/skyward-ui/src/pages.rs b/crates/skyward-ui/src/pages.rs
+index 620f82b..7c85bfb 100644
+--- a/crates/skyward-ui/src/pages.rs
++++ b/crates/skyward-ui/src/pages.rs
+@@ -2314,6 +2314,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
+         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
+         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
+         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
++        Row::new("Multiboot (UEFI)").icon(BLUE, Icon::Systems),
+     ]);
+     let out = hits(&tools.rows, &[
+         Action::Open(Screen::Files),
+@@ -2322,6 +2323,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
+         Action::Open(Screen::Filesystems),
+         Action::Open(Screen::Logs),
+         Action::Open(Screen::Update),
++        Action::OpenMultiboot,
+     ]);
+     Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)
+ }
+-- 
+2.54.0 (Apple Git-157)
+

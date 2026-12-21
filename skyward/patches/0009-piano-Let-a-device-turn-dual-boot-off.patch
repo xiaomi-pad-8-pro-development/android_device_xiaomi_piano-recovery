@@ -1,0 +1,48 @@
+From f21c98cd3ae745b6581d1b793dbab8d874f5d470 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 13:41:54 +0800
+Subject: [PATCH 1/2] piano: Let a device turn dual boot off
+
+A [device] dual_boot = false keeps the second system's pages and its
+work away on a phone that has the partitions for it, as a phone whose
+boot images carry a boot menu of their own needs: a switch writes the
+boot images and takes the menu out.
+---
+ crates/skyward-config/src/lib.rs | 6 ++++++
+ crates/skyward/src/ui.rs         | 2 +-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/crates/skyward-config/src/lib.rs b/crates/skyward-config/src/lib.rs
+index fe720ba..e4d9bcd 100644
+--- a/crates/skyward-config/src/lib.rs
++++ b/crates/skyward-config/src/lib.rs
+@@ -306,6 +306,12 @@ pub struct Device {
+     /// System property that carries the vendor OS version.
+     #[serde(default = "default_os_version_prop")]
+     pub os_version_prop: String,
++    /// Whether a second system may be installed and switched to, where
++    /// the phone has boot, init_boot and recovery partitions in both
++    /// slots. A phone whose boot images carry a boot menu of their own
++    /// turns it off: a switch writes the boot images and takes it out.
++    #[serde(default = "default_true")]
++    pub dual_boot: bool,
+ }
+ 
+ #[derive(Debug, Clone, Default, Deserialize)]
+diff --git a/crates/skyward/src/ui.rs b/crates/skyward/src/ui.rs
+index 80a635a..3eb8cb1 100644
+--- a/crates/skyward/src/ui.rs
++++ b/crates/skyward/src/ui.rs
+@@ -1581,7 +1581,7 @@ impl<'a> Pages<'a> {
+         let by_name = Path::new(skyward_block::BY_NAME);
+         let both = |base: &str| -> Result<bool> { Ok(by_name.join(format!("{base}_a")).try_exists()? && by_name.join(format!("{base}_b")).try_exists()?) };
+         app.state.recovery_partitions = both("recovery")?;
+-        app.state.dual_boot = app.state.recovery_partitions && both("boot")? && both("init_boot")?;
++        app.state.dual_boot = cfg.device.dual_boot && app.state.recovery_partitions && both("boot")? && both("init_boot")?;
+         // The second system's work; the systems are read at once, for the home
+         // page to name the one that starts, once a switch cut off before is
+         // finished.
+-- 
+2.54.0 (Apple Git-157)
+

@@ -5,6 +5,10 @@ model = "Xiaomi Pad 8 Pro"
 ab = true
 soc = { hans = "骁龙®8至尊版移动平台", hant = "Snapdragon® 8 Elite 行動平台", en = "Snapdragon® 8 Elite Mobile Platform" }
 os_version_prop = "ro.mi.os.version.incremental"
+# Multiboot here is the UEFI's boot menu, which lives in boot_a/boot_b:
+# Skyward's own second system would write the boot images on every switch
+# and take the menu out (patch 0009).
+dual_boot = false
 
 # The DSI mode is landscape, 3200 x 2136, and the pages are drawn in it as
 # TWRP's landscape theme is. ro.sf.lcd_density in the vendor build.prop.
