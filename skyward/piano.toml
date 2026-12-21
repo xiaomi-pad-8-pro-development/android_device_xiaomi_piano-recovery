@@ -50,6 +50,17 @@ user = "root"
 groups = ["root", "uhid", "input"]
 capabilities = ["SYS_NICE"]
 
+# The ADSP runs the charger. Its loader tries at boot, before the modem
+# image is mounted, finds no firmware and gives up, so the tablet does not
+# charge in recovery. Start it again now that the image is there. A one-shot
+# service that fails stops the services after it, so this always succeeds.
+[[service]]
+path = "/system/bin/sh"
+args = ["-c", "for r in /sys/class/remoteproc/remoteproc*; do grep -q adsp $r/name && grep -q offline $r/state && echo start > $r/state; done; true"]
+oneshot = true
+user = "root"
+groups = ["root"]
+
 # kernel-post-boot in /vendor/etc/init/hw/init.qti.kernel.rc. The kernel
 # starts the CPUs on the performance governor; the script hands them to
 # WALT, so the tablet does not sit at its highest clock in recovery. Its
