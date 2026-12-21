@@ -11,6 +11,9 @@
 #   piano-multiboot status              what is installed, as key=value lines
 #   piano-multiboot list                Visor's entries: kind|title|file
 #   piano-multiboot default TITLE       start TITLE when Visor's timer ends
+#   piano-multiboot next TITLE|-        start TITLE once, on the next boot
+#                                       only (- cancels); needs a Visor with
+#                                       the oneshot file
 #   piano-multiboot remove-entry FILE   delete loader/entries/FILE (not Android)
 #   piano-multiboot install             install, update or repair the UEFI
 #   piano-multiboot keep                after a ROM flash: put the selector
@@ -162,6 +165,21 @@ cmd_default() {
 	say "Visor starts '$1' by default."
 }
 
+# Visor deletes \EFI\visor\oneshot and starts the entry it names, once.
+cmd_next() {
+	[ -n "$1" ] || die "which entry? give its title, or - to cancel"
+	esp_mount rw || die "no ESP: install the UEFI first"
+	[ -d "$ESP_MNT/EFI/visor" ] || die "Visor is not on the ESP"
+	if [ "$1" = - ]; then
+		rm -f "$ESP_MNT/EFI/visor/oneshot"
+		say "Next boot: as usual."
+		return 0
+	fi
+	list_entries | cut -d'|' -f2 | grep -qxF "$1" || die "Visor has no entry titled '$1'"
+	printf '%s\n' "$1" > "$ESP_MNT/EFI/visor/oneshot" || die "cannot write the oneshot file"
+	say "Next boot: '$1', once."
+}
+
 cmd_remove_entry() {
 	case "$1" in
 	''|*/*|.*) die "give an entry file from 'list', such as linux.conf" ;;
@@ -210,11 +228,12 @@ case "$1" in
 status) cmd_status ;;
 list) cmd_list ;;
 default) shift; cmd_default "$*" ;;
+next) shift; cmd_next "$*" ;;
 remove-entry) cmd_remove_entry "$2" ;;
 backup-esp) cmd_backup_esp ;;
 install) zip_run installer.zip ;;
 keep) cmd_keep ;;
 uninstall) zip_run uninstall.zip ;;
 uninstall-full) zip_run uninstall-clean.zip ;;
-*) sed -n '11,20s/^# \{0,1\}//p' "$0"; exit 2 ;;
+*) sed -n '11,23s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
