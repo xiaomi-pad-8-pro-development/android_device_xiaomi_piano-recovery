@@ -76,7 +76,7 @@ the last commit before GUI2; YARP uses the branch head) or a `fox_16.0`
 OrangeFox source:
 
 ```
-git clone https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-recovery -b seventeen device/xiaomi/piano
+git clone https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-recovery -b main device/xiaomi/piano
 export PIANO_YARP=1   # YARP only
 export PIANO_FOX=1    # OrangeFox only
 device/xiaomi/piano/tools/apply-patches.sh
