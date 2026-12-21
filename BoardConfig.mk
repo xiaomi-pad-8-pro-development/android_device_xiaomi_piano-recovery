@@ -134,7 +134,11 @@ TW_EXCLUDE_DEFAULT_USB_INIT := true
 TW_EXCLUDE_APEX := true
 TW_SKIP_ADDITIONAL_FSTAB := true
 TW_USE_SERIALNO_PROPERTY_FOR_DEVICE_ID := true
-TW_BACKUP_EXCLUSIONS := /data/fonts,/data/adb/ksu,/data/adb/ap
+# tzstorage and qtee mirror the secure world's replay-protected state. An old
+# copy restored over a newer one can break the lock screen credential, so data
+# backups leave them out, as Skyward does.
+TW_BACKUP_EXCLUSIONS := /data/fonts,/data/adb/ksu,/data/adb/ap,/data/vendor/tzstorage,/data/vendor/qtee
+
 # Release numbers, one per recovery. Raise the one you release.
 ifeq ($(PIANO_FOX),1)
 FOX_MAINTAINER_PATCH_VERSION := 1
@@ -143,7 +147,7 @@ TW_DEVICE_VERSION := $(FOX_MAINTAINER_PATCH_VERSION)(ALXP)
 else ifeq ($(PIANO_YARP),1)
 TW_DEVICE_VERSION := 1(ALXP)
 else
-TW_DEVICE_VERSION := 4(ALXP)
+TW_DEVICE_VERSION := 5(ALXP)
 endif
 
 # OrangeFox: the CI sets PIANO_FOX=1 when building in an OrangeFox source.
