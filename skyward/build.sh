@@ -62,5 +62,6 @@ IMG=$OUT/skyward-$VERSION.img
     --mono resources/fonts/KirkMono-Regular.ttf \
     --mono-license resources/fonts/KirkMono-OFL.txt \
     --out "$IMG"
-"$PACK" list "$IMG" | head -3
+"$PACK" list "$IMG" > "$OUT/contents.txt"
+head -3 "$OUT/contents.txt"
 sha256sum "$IMG"
