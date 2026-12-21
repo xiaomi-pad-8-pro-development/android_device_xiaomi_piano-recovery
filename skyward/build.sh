@@ -27,9 +27,10 @@ CONFIG=$HERE/piano.toml
 # Xiaomi's touch launcher, the same file HyperOS installs as
 # /odm/bin/touch_report_debug and the TWRP tree carries.
 TOUCH_REPORT=$HERE/../recovery/root/vendor/bin/touch_report
-# Its libraries, as Global OS4.0.1.0 installs them in /odm/lib64. The
-# installed odm is mounted over /odm and its own copies are used; these
-# keep touch working when no system is installed.
+# Its libraries, as Global OS4.0.1.0 installs them in /odm/lib64. The stock
+# ramdisk links /odm/lib64 to /vendor/odm/lib64, so they go there: the
+# installed vendor and odm are mounted over both and their own copies are
+# used; these keep touch working when no system is installed.
 TOUCH_LIBS=$HERE/../recovery/root/odm/lib64
 
 : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the Android NDK r29}"
@@ -63,7 +64,7 @@ fi
 IMG=$OUT/skyward-${TAG#v}-$RELEASE-ALXP-piano.img
 libs=()
 for lib in libtouchreport libtouchreport_alg libtouchreport_hal libtouchreport_sensor libtensorflowlite_touch_c; do
-    libs+=(--file "odm/lib64/$lib.so=$TOUCH_LIBS/$lib.so")
+    libs+=(--file "vendor/odm/lib64/$lib.so=$TOUCH_LIBS/$lib.so")
 done
 "$PACK" recovery \
     --stock "$STOCK" \
