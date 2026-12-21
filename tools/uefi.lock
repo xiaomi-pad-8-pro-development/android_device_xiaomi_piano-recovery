@@ -2,9 +2,9 @@
 # CI of android_device_xiaomi_piano-uefi built, by run, and what each holds.
 # Raise all of it together after a new UEFI build has been tested.
 repo=xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi
-run=42936604554
-commit=5b0ddb72cd9eb4ba1f9f6955baf0f789746d5e7e
+run=50813081426
+commit=4b7852c5a84efd47c21b1b9ac8def789b35e6b31
 artifact=piano-uefi
-installer=f9afd14f6c849faa8d297440e51ac23840967062df13104060d8f93d503c6f51
-uninstall=65e412755362097e6665c15c47a847562f930fd5e6ec43bc11e98358f57c8a5c
-uninstall-clean=b8f6996b57062824237c77f412791053f94688d93abc75ed95c576751f999c02
+installer=f22c1dc83d06e3f726d4063d82fc4e3147ed75df023094f968a46400f48d256f
+uninstall=606c140ca49641c4d03a183c9d705a7e8c324963d50e7170152d93c0e31dda8d
+uninstall-clean=4cd01bc2f24a6719aa93c354028d20f70ac16591d37710243dc41f00789189d3
