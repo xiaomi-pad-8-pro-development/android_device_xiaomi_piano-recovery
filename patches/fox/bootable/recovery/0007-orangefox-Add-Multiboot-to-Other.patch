@@ -1,0 +1,99 @@
+From 9c231bab11934664a99bb500c8e478fe0414ba60 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 13:39:42 +0800
+Subject: [PATCH] orangefox: Add Multiboot to Other
+
+Four rows in Advanced > Other where the device carries piano-multiboot:
+the UEFI's status and entries, Install / repair UEFI, Remove UEFI and
+Remove UEFI and ESP, behind the confirm page. The cmd action now prints
+what its command prints, so the status shows in the console.
+---
+ gui/action.cpp                             |  7 ++-
+ gui/theme/portrait_hdpi/pages/advanced.xml | 52 ++++++++++++++++++++++
+ 2 files changed, 58 insertions(+), 1 deletion(-)
+
+diff --git a/gui/action.cpp b/gui/action.cpp
+index bd5da25..62aa2b2 100644
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -1928,7 +1928,12 @@ int GUIAction::cmd(std::string arg)
+     }
+   else
+     {
+-      op_status = TWFunc::Exec_Cmd(arg);
++      // Show what the command prints, as the console shows a zip's
++      // words, so a command that reports something is not silent.
++      std::string result;
++      op_status = TWFunc::Exec_Cmd(arg, result, true);
++      if (!result.empty())
++	gui_print("%s%s", result.c_str(), result.back() == '\n' ? "" : "\n");
+       if (op_status != 0)
+ 	op_status = 1;
+     }
+diff --git a/gui/theme/portrait_hdpi/pages/advanced.xml b/gui/theme/portrait_hdpi/pages/advanced.xml
+index bfed685..972bd42 100644
+--- a/gui/theme/portrait_hdpi/pages/advanced.xml
++++ b/gui/theme/portrait_hdpi/pages/advanced.xml
+@@ -674,6 +674,58 @@
+ 					<icon res="terminal"/>
+ 					<action function="page">terminal</action>
+ 				</listitem>
++				<listitem name="Multiboot: UEFI status">
++					<condition var1="fileexists" var2="/system/bin/piano-multiboot"/>
++					<icon res="overview"/>
++					<action function="set">tw_back=fox_other_additions</action>
++					<action function="set">tw_action=cmd</action>
++					<action function="set">tw_action_param=/system/bin/piano-multiboot status; /system/bin/piano-multiboot list</action>
++					<action function="set">tw_text1=Show the UEFI status?</action>
++					<action function="set">tw_text2=Lists the ESP, Visor, the selector and the boot entries</action>
++					<action function="set">tw_action_text1=Reading...</action>
++					<action function="set">tw_complete_text1=Done</action>
++					<action function="set">tw_slider_text={@swipe_to_confirm}</action>
++					<action function="page">confirm_action</action>
++				</listitem>
++				<listitem name="Multiboot: Install / repair UEFI">
++					<condition var1="fileexists" var2="/system/bin/piano-multiboot"/>
++					<icon res="build"/>
++					<action function="set">tw_back=fox_other_additions</action>
++					<action function="set">tw_action=cmd</action>
++					<action function="set">tw_action_param=/system/bin/piano-multiboot install</action>
++					<action function="set">tw_text1=Install or repair the UEFI?</action>
++					<action function="set">tw_text2=Backs up boot_a and boot_b to /sdcard/piano-uefi first</action>
++					<action function="set">tw_action_text1=Installing UEFI...</action>
++					<action function="set">tw_complete_text1=UEFI installed</action>
++					<action function="set">tw_slider_text={@swipe_to_confirm}</action>
++					<action function="page">confirm_action</action>
++				</listitem>
++				<listitem name="Multiboot: Remove UEFI">
++					<condition var1="fileexists" var2="/system/bin/piano-multiboot"/>
++					<icon res="build"/>
++					<action function="set">tw_back=fox_other_additions</action>
++					<action function="set">tw_action=cmd</action>
++					<action function="set">tw_action_param=/system/bin/piano-multiboot uninstall</action>
++					<action function="set">tw_text1=Remove the UEFI from boot?</action>
++					<action function="set">tw_text2=The ESP and its systems stay</action>
++					<action function="set">tw_action_text1=Removing UEFI...</action>
++					<action function="set">tw_complete_text1=UEFI removed</action>
++					<action function="set">tw_slider_text={@swipe_to_confirm}</action>
++					<action function="page">confirm_action</action>
++				</listitem>
++				<listitem name="Multiboot: Remove UEFI and ESP">
++					<condition var1="fileexists" var2="/system/bin/piano-multiboot"/>
++					<icon res="build"/>
++					<action function="set">tw_back=fox_other_additions</action>
++					<action function="set">tw_action=cmd</action>
++					<action function="set">tw_action_param=/system/bin/piano-multiboot uninstall-full</action>
++					<action function="set">tw_text1=Remove the UEFI and the ESP?</action>
++					<action function="set">tw_text2=Deletes only an ESP this installer made</action>
++					<action function="set">tw_action_text1=Removing UEFI and ESP...</action>
++					<action function="set">tw_complete_text1=UEFI and ESP removed</action>
++					<action function="set">tw_slider_text={@swipe_to_confirm}</action>
++					<action function="page">confirm_action</action>
++				</listitem>
+ 			</listbox>
+ 
+ 			<template name="base"/>
+-- 
+2.54.0 (Apple Git-157)
+
