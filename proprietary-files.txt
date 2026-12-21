@@ -1,12 +1,14 @@
 # Files for the Xiaomi Pad 8 Pro (piano) recovery ramdisk.
 #
 # Extracted from stock firmware dumps by tools/extract-files.py:
-#   common and hos4/  HyperOS 4 China OS4.0.5.0.XPYCNXM (Android 17)
-#   hos3/             HyperOS 3 China OS3.0.307.0.WPYCNXM (Android 16)
+#   common and [hos4]  HyperOS 4 Global OS4.0.1.0.XPYMIXM (Android 17),
+#                      the firmware the piano ROMs are built on
+#   [hos3]             HyperOS 3 China OS3.0.307.0.WPYCNXM (Android 16)
 #
 # Plain lines go to recovery/root/<path>. Lines under a [hos3] or [hos4]
 # section go to recovery/root/variant/<section>/<path>; piano-setup.sh copies
-# the set matching the installed vendor over the common files at boot.
+# the set matching the installed odm over the common files at boot.
+# "src:dst" takes src from the dump and writes it as dst.
 
 # Secure world, KeyMint, Gatekeeper, boot control
 odm/lib64/vendor.xiaomi.hardware.miauthsecretd-V1-ndk.so
@@ -70,10 +72,8 @@ vendor/lib64/libxml.so
 vendor/lib64/vendor.xiaomi.hardware.oldcredential-V1-ndk.so
 vendor/etc/vintf/manifest/android.hardware.security.keymint-service-qti.xml
 vendor/etc/vintf/manifest/boot-service.qti.xml
-vendor/etc/ssg/ta_config.json
 vendor/etc/ssg/tz_whitelist.json
 vendor/etc/ueventd.rc
-
 
 # Host touch processing
 odm/lib64/libtensorflowlite_touch_c.so
@@ -81,7 +81,7 @@ odm/lib64/libtouchreport.so
 odm/lib64/libtouchreport_alg.so
 odm/lib64/libtouchreport_hal.so
 odm/lib64/libtouchreport_sensor.so
-vendor/bin/touch_report
+odm/bin/touch_report_debug:vendor/bin/touch_report
 
 # qseecomd listeners
 vendor/lib64/android.hardware.common-V2-ndk.so
@@ -102,6 +102,7 @@ vendor/lib64/libspl.so
 vendor/lib64/libssd.so
 vendor/lib64/libtime_genoff.so
 vendor/lib64/vendor.qti.hardware.display.config-V7-ndk.so
+
 # Touch firmware (the touch modules come from the installed vendor_dlkm)
 odm/firmware/novatek_nt36532_piano_fw_boe.bin
 odm/firmware/novatek_nt36532_piano_fw_csot.bin
@@ -109,6 +110,14 @@ odm/firmware/novatek_nt36532_piano_mp_boe.bin
 odm/firmware/novatek_nt36532_piano_mp_csot.bin
 odm/firmware/piano_nova_boe_thp_config.ini
 odm/firmware/piano_nova_csot_thp_config.ini
+# The same touch firmware in /lib/firmware, which the kernel searches from
+# first stage on, before /odm is there.
+odm/firmware/novatek_nt36532_piano_fw_boe.bin:lib/firmware/novatek_nt36532_piano_fw_boe.bin
+odm/firmware/novatek_nt36532_piano_fw_csot.bin:lib/firmware/novatek_nt36532_piano_fw_csot.bin
+odm/firmware/novatek_nt36532_piano_mp_boe.bin:lib/firmware/novatek_nt36532_piano_mp_boe.bin
+odm/firmware/novatek_nt36532_piano_mp_csot.bin:lib/firmware/novatek_nt36532_piano_mp_csot.bin
+odm/firmware/piano_nova_boe_thp_config.ini:lib/firmware/piano_nova_boe_thp_config.ini
+odm/firmware/piano_nova_csot_thp_config.ini:lib/firmware/piano_nova_csot_thp_config.ini
 
 [hos3]
 odm/bin/hw/android.hardware.weaver
