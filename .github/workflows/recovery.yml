@@ -8,6 +8,11 @@ on:
         type: choice
         default: all
         options: [all, twrp, yarp, orangefox, skyward]
+      uefi:
+        description: UEFI to bundle (pinned = tested, tools/uefi.lock; latest = newest main build)
+        type: choice
+        default: pinned
+        options: [pinned, latest]
       release:
         description: Publish a GitHub release
         type: boolean
@@ -96,7 +101,7 @@ jobs:
       - name: Bundle the UEFI for the Multiboot menu
         env:
           GH_TOKEN: ${{ github.token }}
-        run: device-tree/tools/fetch-uefi.sh src/device/xiaomi/piano/recovery/root/system/etc/piano-uefi
+        run: device-tree/tools/fetch-uefi.sh ${{ inputs.uefi == 'latest' && '--latest' || '' }} src/device/xiaomi/piano/recovery/root/system/etc/piano-uefi
 
       - name: Build
         shell: bash
@@ -163,7 +168,7 @@ jobs:
       - name: Bundle the UEFI for the Multiboot menu
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/fetch-uefi.sh skyward/out/piano-uefi
+        run: tools/fetch-uefi.sh ${{ inputs.uefi == 'latest' && '--latest' || '' }} skyward/out/piano-uefi
 
       - name: Build
         run: skyward/build.sh "$PWD/skyward/out"
