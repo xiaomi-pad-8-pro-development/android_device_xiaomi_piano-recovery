@@ -1,0 +1,34 @@
+From 81a4bbfcb3bb17aa4fdbd02f1e08394d89db41b2 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 11:21:08 +0800
+Subject: [PATCH 7/7] piano: Let a build name its own version
+
+SKYWARD_VERSION, when set at build time, is the version the About and
+update pages show, so a device tree can name its own releases.
+---
+ crates/skyward-info/src/lib.rs | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/crates/skyward-info/src/lib.rs b/crates/skyward-info/src/lib.rs
+index d6ef6a7..edad37e 100644
+--- a/crates/skyward-info/src/lib.rs
++++ b/crates/skyward-info/src/lib.rs
+@@ -11,8 +11,12 @@ use std::path::{Path, PathBuf};
+ use std::str::FromStr;
+ use std::sync::Mutex;
+ 
+-/// Version of this build, shown on the About page.
+-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
++/// Version of this build, shown on the About page: SKYWARD_VERSION when the
++/// build names one, such as a device tree's own release, else the crate's.
++pub const VERSION: &str = match option_env!("SKYWARD_VERSION") {
++    Some(v) => v,
++    None => env!("CARGO_PKG_VERSION"),
++};
+ 
+ const CPU: &str = "/sys/devices/system/cpu";
+ const POWER_SUPPLY: &str = "/sys/class/power_supply";
+-- 
+2.54.0 (Apple Git-157)
+

@@ -17,11 +17,16 @@ set -euo pipefail
 UPSTREAM=https://github.com/kirklin/skyward.git
 TAG=v0.6.1
 COMMIT=fdabdfe6ff9844f93cf4c0b193b1e454d8dbd745
+# Our release on top of the upstream one. Raise it with every release.
+RELEASE=1
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(realpath -m "${1:-$HERE/out}")
 SRC=$OUT/skyward
 CONFIG=$HERE/piano.toml
+# Xiaomi's touch launcher, the same file HyperOS installs as
+# /odm/bin/touch_report_debug and the TWRP tree carries.
+TOUCH_REPORT=$HERE/../recovery/root/vendor/bin/touch_report
 
 : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the Android NDK r29}"
 command -v cargo-ndk >/dev/null || { echo "cargo-ndk is missing: cargo install cargo-ndk" >&2; exit 1; }
@@ -38,11 +43,12 @@ git -C "$SRC" -c user.name=build -c user.email=build@localhost am --quiet "$HERE
 cp "$CONFIG" "$SRC/devices/piano.toml"
 
 cd "$SRC"
+export SKYWARD_VERSION="${TAG#v}-$RELEASE(ALXP)"
 cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
 cargo build --release -p skyward-pack
 RUSTFLAGS="-C target-feature=+crt-static" \
     cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
-cargo test --release -p skyward-config -p skyward-ui --lib
+cargo test --release -p skyward-config -p skyward-ui -p skyward-pack
 
 PACK=target/release/skyward-pack
 STOCK=$OUT/stock-recovery.img
@@ -50,8 +56,7 @@ if [ ! -f "$STOCK" ]; then
     "$PACK" stock --config devices/piano.toml --out "$STOCK"
 fi
 
-VERSION=$(git describe --tags --always)-piano
-IMG=$OUT/skyward-$VERSION.img
+IMG=$OUT/skyward-${TAG#v}-$RELEASE-ALXP-piano.img
 "$PACK" recovery \
     --stock "$STOCK" \
     --no-kernel \
@@ -61,6 +66,7 @@ IMG=$OUT/skyward-$VERSION.img
     --font resources/fonts/MiSansVF.ttf \
     --mono resources/fonts/KirkMono-Regular.ttf \
     --mono-license resources/fonts/KirkMono-OFL.txt \
+    --file system/bin/touch_report="$TOUCH_REPORT" \
     --out "$IMG"
 "$PACK" list "$IMG" > "$OUT/contents.txt"
 head -3 "$OUT/contents.txt"

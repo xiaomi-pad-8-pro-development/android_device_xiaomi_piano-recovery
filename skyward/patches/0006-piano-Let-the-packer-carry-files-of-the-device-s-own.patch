@@ -1,0 +1,86 @@
+From 3af426e8a2c680b77ff2273cf088d302f93b61c3 Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 11:21:08 +0800
+Subject: [PATCH 6/7] piano: Let the packer carry files of the device's own
+
+A stock recovery lacks programs a device needs on every system, such as
+Xiaomi's touch launcher, which HyperOS installs on odm and other systems
+leave out. --file <path in the ramdisk>=<file> adds one.
+---
+ crates/skyward-pack/src/main.rs | 31 ++++++++++++++++++++++++++++++-
+ 1 file changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/crates/skyward-pack/src/main.rs b/crates/skyward-pack/src/main.rs
+index 9e5cdfa..992446a 100644
+--- a/crates/skyward-pack/src/main.rs
++++ b/crates/skyward-pack/src/main.rs
+@@ -73,6 +73,11 @@ enum Cmd {
+         /// modules the recovery loads from that system always fit it.
+         #[arg(long)]
+         no_kernel: bool,
++        /// A file of the device's own to carry in the ramdisk, given as
++        /// <path in the ramdisk>=<file>; executable files stay executable.
++        /// May be given more than once.
++        #[arg(long = "file", value_parser = parse_file)]
++        files: Vec<(String, PathBuf)>,
+         #[arg(long)]
+         out: PathBuf,
+     },
+@@ -111,6 +116,16 @@ enum Cmd {
+     },
+ }
+ 
++/// Split <path in the ramdisk>=<file>; the path is relative to the root.
++fn parse_file(arg: &str) -> std::result::Result<(String, PathBuf), String> {
++    let (name, file) = arg.split_once('=').ok_or_else(|| format!("{arg} is not <path in the ramdisk>=<file>"))?;
++    let name = name.trim_start_matches('/');
++    if name.is_empty() || file.is_empty() || name.split('/').any(|p| p.is_empty() || p == "." || p == "..") {
++        return Err(format!("{arg} is not <path in the ramdisk>=<file>"));
++    }
++    Ok((name.to_string(), PathBuf::from(file)))
++}
++
+ fn main() -> Result<()> {
+     match Cli::parse().cmd {
+         Cmd::List { image } => list(&image),
+@@ -130,7 +145,7 @@ fn main() -> Result<()> {
+             img.kernel = BootImage::read(&kernel)?.kernel;
+             write(&out, &img, &img.to_bytes()?)
+         }
+-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, no_kernel, out } => {
++        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, no_kernel, files, out } => {
+             let size = partition_size(&stock)?;
+             let mut img = BootImage::read(&stock)?;
+             if no_kernel {
+@@ -163,6 +178,11 @@ fn main() -> Result<()> {
+                 rd.add(paths::TASK_PROFILES, 0o644, TASK_PROFILES.to_vec())?;
+             }
+             rd.add(paths::MTP_RC, 0o644, MTP_RC.to_vec())?;
++            for (name, file) in &files {
++                use std::os::unix::fs::PermissionsExt;
++                let executable = std::fs::metadata(file).with_context(|| format!("read {}", file.display()))?.permissions().mode() & 0o111 != 0;
++                rd.add(name, if executable { 0o755 } else { 0o644 }, read(file)?)?;
++            }
+             // On an unlocked device adbd keeps root when ro.secure is 0 and
+             // lets any computer in without authorization when ro.adb.secure is
+             // 0; init lets a later line of a property file override an earlier
+@@ -383,6 +403,15 @@ ro.vendor.build.security_patch=2026-10-01\nro.vendor.build.security_patch_level=
+         assert!(partition_size(&path).is_err(), "too short to end in a footer");
+     }
+ 
++    #[test]
++    fn a_file_carried_names_its_place_in_the_ramdisk_and_its_source() {
++        assert_eq!(parse_file("system/bin/touch_report=/tmp/t").unwrap(), ("system/bin/touch_report".to_string(), PathBuf::from("/tmp/t")));
++        assert_eq!(parse_file("/system/bin/t=a").unwrap().0, "system/bin/t", "a leading slash is the root");
++        for bad in ["system/bin/t", "=a", "system/bin/t=", "system/../t=a", "system//t=a"] {
++            assert!(parse_file(bad).is_err(), "{bad} is refused");
++        }
++    }
++
+     #[test]
+     fn a_file_without_a_last_newline_keeps_its_last_line() {
+         let out = without(b"a=1\nro.build.version.release=13", &BUILD_VERSION);
+-- 
+2.54.0 (Apple Git-157)
+

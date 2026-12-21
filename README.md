@@ -46,7 +46,8 @@ TWRP, YARP and OrangeFox carry the stock secure programs in their ramdisk,
 a HyperOS 3 and a HyperOS 4 set, and `piano-setup.sh` picks the one that
 matches the installed odm. It reads the installed ROM's version and patch
 levels before KeyMint starts, so KeyMint never upgrades the ROM's keys.
-Skyward carries none: it runs the installed ROM's own.
+Skyward carries none: it runs the installed ROM's own. It carries only
+Xiaomi's touch launcher, which HyperOS installs and custom ROMs leave out.
 
 ## Layout
 
@@ -95,7 +96,7 @@ Needs rustup, `cargo-ndk` and the Android NDK r29:
 
 ```
 export ANDROID_NDK_HOME=/path/to/android-ndk-r29
-skyward/build.sh            # writes skyward/out/skyward-<version>-piano.img
+skyward/build.sh            # writes skyward/out/skyward-<version>-<release>-ALXP-piano.img
 ```
 
 It fetches upstream [Skyward](https://github.com/kirklin/skyward) at a
