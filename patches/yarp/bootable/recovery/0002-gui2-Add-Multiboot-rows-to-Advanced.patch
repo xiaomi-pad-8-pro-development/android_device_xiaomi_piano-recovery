@@ -1,0 +1,200 @@
+From 8143f8b1b2c3b5aa7ecb78f363e1816964800f4b Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 13:36:22 +0800
+Subject: [PATCH] gui2: Add Multiboot rows to Advanced
+
+Where the device carries /system/bin/piano-multiboot, Advanced shows
+Install, Repair, Update or Reinstall UEFI, by what the script finds, and
+once the UEFI is there Remove UEFI and Remove UEFI and ESP. Each runs the
+script as a command job behind the usual confirm page.
+---
+ gui2/gui2.cpp                | 108 ++++++++++++++++++++++++++++++++++-
+ gui2/pages/advanced_page.cpp |   4 ++
+ gui2/pages/advanced_page.h   |   6 ++
+ 3 files changed, 117 insertions(+), 1 deletion(-)
+
+diff --git a/gui2/gui2.cpp b/gui2/gui2.cpp
+index e885816..99cbdf0 100644
+--- a/gui2/gui2.cpp
++++ b/gui2/gui2.cpp
+@@ -466,6 +466,9 @@ enum class settings_target {
+   REFLASH_TWRP,
+   INSTALL_KERNEL,
+   UNMAP_SUPER,
++  MULTIBOOT_INSTALL,
++  MULTIBOOT_UNINSTALL,
++  MULTIBOOT_UNINSTALL_FULL,
+ };
+ 
+ static constexpr settings_target language_target = settings_target::LANGUAGE;
+@@ -493,6 +496,10 @@ static constexpr settings_target install_ramdisk_target = settings_target::INSTA
+ static constexpr settings_target reflash_twrp_target = settings_target::REFLASH_TWRP;
+ static constexpr settings_target install_kernel_target = settings_target::INSTALL_KERNEL;
+ static constexpr settings_target unmap_super_target = settings_target::UNMAP_SUPER;
++static constexpr settings_target multiboot_install_target = settings_target::MULTIBOOT_INSTALL;
++static constexpr settings_target multiboot_uninstall_target = settings_target::MULTIBOOT_UNINSTALL;
++static constexpr settings_target multiboot_uninstall_full_target =
++    settings_target::MULTIBOOT_UNINSTALL_FULL;
+ // 0..count-1 for the rows of a list to carry as their user data. A longer list
+ // gets a new table; the old ones stay, so rows already built keep theirs.
+ static const int* row_indices(size_t count) {
+@@ -1360,7 +1367,10 @@ static void settings_option_event_cb(lv_event_t* event) {
+              *target == settings_target::DISABLE_AVB2 ||
+              *target == settings_target::FIX_CONTEXTS ||
+              *target == settings_target::REFLASH_TWRP ||
+-             *target == settings_target::UNMAP_SUPER)
++             *target == settings_target::UNMAP_SUPER ||
++             *target == settings_target::MULTIBOOT_INSTALL ||
++             *target == settings_target::MULTIBOOT_UNINSTALL ||
++             *target == settings_target::MULTIBOOT_UNINSTALL_FULL)
+     open_advanced_tool(*target);
+ }
+ 
+@@ -5219,8 +5229,94 @@ static void restore_manage_event_cb(lv_event_t* event) {
+ 
+ static std::string advanced_twrp_folder_detail;
+ 
++// Multiboot: the device's own script, which finds the ESP, Visor and the
++// selector in the boot images and runs the UEFI zips the recovery carries.
++// A device without it gets no rows.
++static constexpr const char* kMultiboot = "/system/bin/piano-multiboot";
++struct multiboot_status {
++  bool read = false;
++  bool present = false;
++  std::string state;  // absent, broken or installed
++  bool update = false;
++  std::string default_entry;
++  std::string title;
++  std::string detail;
++};
++static multiboot_status multiboot;
++
++// Reading the boot images takes a moment, so once, and again after a job.
++static void read_multiboot_status() {
++  if (multiboot.read) return;
++  multiboot = multiboot_status();
++  multiboot.read = true;
++  if (access(kMultiboot, X_OK) != 0) return;
++  FILE* out = popen((std::string(kMultiboot) + " status 2>/dev/null").c_str(), "r");
++  if (out == nullptr) return;
++  char line[256];
++  while (fgets(line, sizeof(line), out) != nullptr) {
++    std::string text(line);
++    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
++    const size_t eq = text.find('=');
++    if (eq == std::string::npos) continue;
++    const std::string key = text.substr(0, eq), value = text.substr(eq + 1);
++    if (key == "state") multiboot.state = value;
++    else if (key == "visor_update") multiboot.update = value == "yes";
++    else if (key == "default") multiboot.default_entry = value;
++  }
++  multiboot.present = pclose(out) == 0 && !multiboot.state.empty();
++  if (!multiboot.present) return;
++  if (multiboot.state == "absent") {
++    multiboot.title = "Install UEFI";
++    multiboot.detail = "Add the Visor boot menu, to start Android, Linux and more";
++  } else if (multiboot.state == "broken") {
++    multiboot.title = "Repair UEFI";
++    multiboot.detail = "Visor is on the ESP, but a ROM flash took it out of boot";
++  } else if (multiboot.update) {
++    multiboot.title = "Update UEFI";
++    multiboot.detail = "This recovery carries a newer Visor";
++  } else {
++    multiboot.title = "Reinstall UEFI";
++    multiboot.detail = "Visor starts at boot; default: " +
++                       (multiboot.default_entry.empty() ? std::string("first entry")
++                                                        : multiboot.default_entry);
++  }
++}
++
+ static void open_advanced_tool(settings_target target) {
+   if (tools == nullptr) return;
++  if (target == settings_target::MULTIBOOT_INSTALL ||
++      target == settings_target::MULTIBOOT_UNINSTALL ||
++      target == settings_target::MULTIBOOT_UNINSTALL_FULL) {
++    tool_request request;
++    request.job = gui2_backend::tool_job::COMMAND;
++    request.swipe = strings().swipe_confirm;
++    request.back = request.after = page_at(page_kind::ACTION, advanced_definition());
++    request.running = strings().fm_running;
++    request.done = strings().fm_complete;
++    if (target == settings_target::MULTIBOOT_INSTALL) {
++      request.value = std::string(kMultiboot) + " install";
++      request.title = multiboot.title;
++      request.summary = multiboot.detail;
++      request.text = "Backs up boot_a and boot_b to /sdcard/piano-uefi, then writes the "
++                     "UEFI into both. Needs data decrypted.";
++    } else if (target == settings_target::MULTIBOOT_UNINSTALL) {
++      request.value = std::string(kMultiboot) + " uninstall";
++      request.title = "Remove UEFI";
++      request.summary = "Start Android straight away again";
++      request.text = "Takes the UEFI out of boot_a and boot_b. The ESP and the systems on "
++                     "it stay, so Install UEFI brings the menu back.";
++    } else {
++      request.value = std::string(kMultiboot) + " uninstall-full";
++      request.title = "Remove UEFI and ESP";
++      request.summary = "Also give the ESP's room back to data";
++      request.text = "Takes the UEFI out of boot and deletes the ESP this installer made, "
++                     "with everything on it. An ESP it did not make is left alone.";
++      request.tone = gui2_pages::confirm_tone::DANGER;
++    }
++    multiboot.read = false;
++    open_tool_confirm(request);
++    return;
++  }
+   if (target == settings_target::TWRP_FOLDER) {
+     std::string folder = tools->twrp_folder();
+     if (!folder.empty() && folder[0] == '/') folder.erase(0, 1);
+@@ -5730,6 +5826,16 @@ static void show_action_page(const action_definition& definition, page_transitio
+     advanced_options.unmap_super_target =
+         available.unmap_super_devices ? &unmap_super_target : nullptr;
+     if (!available.sideload) advanced_options.sideload_target = nullptr;
++    read_multiboot_status();
++    if (multiboot.present) {
++      advanced_options.multiboot_install_target = &multiboot_install_target;
++      advanced_options.multiboot_title = multiboot.title.c_str();
++      advanced_options.multiboot_detail = multiboot.detail.c_str();
++      if (multiboot.state != "absent") {
++        advanced_options.multiboot_uninstall_target = &multiboot_uninstall_target;
++        advanced_options.multiboot_uninstall_full_target = &multiboot_uninstall_full_target;
++      }
++    }
+     gui2_pages::build_advanced_page(advanced_options);
+   }
+ }
+diff --git a/gui2/pages/advanced_page.cpp b/gui2/pages/advanced_page.cpp
+index 14c521d..32cd930 100644
+--- a/gui2/pages/advanced_page.cpp
++++ b/gui2/pages/advanced_page.cpp
+@@ -46,6 +46,10 @@ void build_advanced_page(const advanced_page_options& options) {
+   add(options.fix_bootloop_target, strings.fix_bootloop_title, strings.fix_bootloop_summary);
+   add(options.unmap_super_target, strings.unmap_title, strings.unmap_summary);
+   add(options.merge_snapshots_target, strings.merge_title, strings.merge_summary);
++  add(options.multiboot_install_target, options.multiboot_title, options.multiboot_detail);
++  add(options.multiboot_uninstall_target, "Remove UEFI", "Start Android straight away again");
++  add(options.multiboot_uninstall_full_target, "Remove UEFI and ESP",
++      "Also give the ESP's room back to data");
+ }
+ 
+ }  // namespace gui2_pages
+diff --git a/gui2/pages/advanced_page.h b/gui2/pages/advanced_page.h
+index 1a975c4..ef9b327 100644
+--- a/gui2/pages/advanced_page.h
++++ b/gui2/pages/advanced_page.h
+@@ -29,6 +29,12 @@ struct advanced_page_options {
+   const void* reflash_twrp_target = nullptr;
+   const void* install_kernel_target = nullptr;
+   const void* unmap_super_target = nullptr;
++  // Multiboot; null hides a row. The first row's words follow the state.
++  const void* multiboot_install_target = nullptr;
++  const char* multiboot_title = nullptr;
++  const char* multiboot_detail = nullptr;
++  const void* multiboot_uninstall_target = nullptr;
++  const void* multiboot_uninstall_full_target = nullptr;
+ };
+ 
+ void build_advanced_page(const advanced_page_options& options);
+-- 
+2.54.0 (Apple Git-157)
+
