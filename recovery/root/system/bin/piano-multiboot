@@ -14,6 +14,9 @@
 #   piano-multiboot next TITLE|-        start TITLE once, on the next boot
 #                                       only (- cancels); needs a Visor with
 #                                       the oneshot file
+#   piano-multiboot hide TITLE          leave TITLE out of Visor's menu
+#   piano-multiboot show TITLE          put it back
+#   piano-multiboot rename TITLE [NEW]  show TITLE as NEW (no NEW: undo)
 #   piano-multiboot remove-entry FILE   delete loader/entries/FILE (not Android)
 #   piano-multiboot install             install, update or repair the UEFI
 #   piano-multiboot keep [--quiet]      after a ROM flash: put the selector
@@ -165,6 +168,51 @@ cmd_default() {
 	say "Visor starts '$1' by default."
 }
 
+# hide= and rename= lines in boot.conf (Visor with the hide/rename patch).
+# Titles are compared as plain text; the UEFI installer keeps these lines.
+names_edit() {	# hide|rename TITLE [new line]
+	esp_mount rw || die "no ESP: install the UEFI first"
+	conf=$ESP_MNT/EFI/visor/boot.conf
+	[ -f "$conf" ] || die "Visor is not on the ESP"
+	cp "$conf" "$conf.bak" || die "cannot back up boot.conf"
+	: > "$conf.new" || die "cannot write boot.conf"
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+		"hide=$2"|"rename=$2 =>"*|"rename=$2=>"*)
+			[ "$1" = hide ] && [ "${line#hide=}" != "$line" ] && continue
+			[ "$1" = rename ] && [ "${line#rename=}" != "$line" ] && continue ;;
+		esac
+		printf '%s\n' "$line" >> "$conf.new"
+	done < "$conf"
+	[ -z "${3:-}" ] || printf '%s\n' "$3" >> "$conf.new"
+	mv "$conf.new" "$conf" || die "cannot replace boot.conf"
+}
+
+cmd_hide() {
+	[ -n "$1" ] || die "which entry? give its title"
+	[ "$1" != Android ] || die "Android stays in the menu"
+	names_edit hide "$1" "hide=$1"
+	say "Visor leaves '$1' out of the menu."
+}
+
+cmd_show() {
+	[ -n "$1" ] || die "which entry? give its title"
+	names_edit hide "$1"
+	say "Visor shows '$1' again."
+}
+
+cmd_rename() {	# TITLE [NEW]
+	[ -n "$1" ] || die "which entry? give its title"
+	case "$1${2:-}" in *"=>"*) die "a title cannot contain =>" ;; esac
+	if [ -n "${2:-}" ]; then
+		names_edit rename "$1" "rename=$1 => $2"
+		say "Visor shows '$1' as '$2'."
+	else
+		names_edit rename "$1"
+		say "Visor shows '$1' under its own name again."
+	fi
+}
+
 # Visor deletes \EFI\visor\oneshot and starts the entry it names, once.
 cmd_next() {
 	[ -n "$1" ] || die "which entry? give its title, or - to cancel"
@@ -238,11 +286,14 @@ status) cmd_status ;;
 list) cmd_list ;;
 default) shift; cmd_default "$*" ;;
 next) shift; cmd_next "$*" ;;
+hide) shift; cmd_hide "$*" ;;
+show) shift; cmd_show "$*" ;;
+rename) cmd_rename "$2" "${3:-}" ;;
 remove-entry) cmd_remove_entry "$2" ;;
 backup-esp) cmd_backup_esp ;;
 install) zip_run installer.zip ;;
 keep) cmd_keep "$2" ;;
 uninstall) zip_run uninstall.zip ;;
 uninstall-full) zip_run uninstall-clean.zip ;;
-*) sed -n '11,23s/^# \{0,1\}//p' "$0"; exit 2 ;;
+*) sed -n '11,26s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
