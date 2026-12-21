@@ -1,0 +1,37 @@
+From c56d63f6216fb83075dbe5bade9b76a01599f76f Mon Sep 17 00:00:00 2001
+From: MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN
+ <alifdaniel.personalspace@gmail.com>
+Date: Mon, 21 Dec 2026 22:21:53 +0800
+Subject: [PATCH] twinstall: Put the piano UEFI back after a ROM zip
+
+A ROM zip writes a boot image without the UEFI to the slot it updates.
+After every zip that installs, run piano-multiboot keep --quiet: it puts
+the UEFI back while the other slot still has it, and prints only when
+it did something or failed.
+---
+ twrpinstall/twinstall.cpp | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/twrpinstall/twinstall.cpp b/twrpinstall/twinstall.cpp
+index 74ffc8a..719977e 100755
+--- a/twrpinstall/twinstall.cpp
++++ b/twrpinstall/twinstall.cpp
+@@ -374,6 +374,15 @@ int TWinstall_zip(const char* path, int* wipe_cache, bool check_for_digest) {
+ 
+ 	if (ret_val == INSTALL_SUCCESS) gui_msg(Msg(msg::kHighlight, "install_took_seconds_msg=Install took {1} second(s).")(total_time));
+ 
++	// piano: a ROM zip writes a boot image without the UEFI to one slot.
++	// piano-multiboot puts it back while the other slot still has it, and
++	// prints only when it did something.
++	if (ret_val == INSTALL_SUCCESS && access("/system/bin/piano-multiboot", X_OK) == 0) {
++		std::string out;
++		TWFunc::ExecCmd("/system/bin/piano-multiboot keep --quiet", out, true);
++		if (!out.empty()) gui_print("%s", out.c_str());
++	}
++
+ 	if (_isUpdatePkg && ret_val == INSTALL_SUCCESS) {
+ 		if (DataManager::GetIntValue(TW_AUTO_DISABLE_AVB2_VAR)) PartitionManager.DisableAvb2(true);
+ 	}
+-- 
+2.54.0 (Apple Git-157)
+

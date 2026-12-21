@@ -16,8 +16,8 @@
 #                                       the oneshot file
 #   piano-multiboot remove-entry FILE   delete loader/entries/FILE (not Android)
 #   piano-multiboot install             install, update or repair the UEFI
-#   piano-multiboot keep                after a ROM flash: put the selector
-#                                       back if Visor is on the ESP
+#   piano-multiboot keep [--quiet]      after a ROM flash: put the selector
+#                                       back if the other slot still has it
 #   piano-multiboot uninstall           take the selector out of boot_a/boot_b
 #   piano-multiboot uninstall-full      also delete the ESP this UEFI made
 #   piano-multiboot backup-esp          copy the ESP's files to the storage
@@ -194,10 +194,23 @@ cmd_remove_entry() {
 	say "Removed $1; a copy is in $STORE."
 }
 
-# A ROM zip writes a boot image without the selector. Where the UEFI was
-# installed (Visor on the ESP), put it back; otherwise there is nothing to
-# keep. Prints one line saying what happened.
+# A ROM zip writes a boot image without the selector to the slot it
+# updates; the other slot keeps it. Only then is it put back: when both
+# slots lack it (the UEFI was uninstalled) or both have it, nothing
+# happens, and nothing when Visor is no longer on the ESP. Prints one line
+# saying what happened; with --quiet, only when it did something or failed.
+# The recoveries run "keep --quiet" after every zip they flash.
 cmd_keep() {
+	quiet=$1
+	a=$(has_selector _a); b=$(has_selector _b)
+	if [ "$a" != no ] && [ "$b" != no ]; then
+		[ -n "$quiet" ] || say "UEFI kept: both boot slots still have it."
+		return 0
+	fi
+	if [ "$a" != yes ] && [ "$b" != yes ]; then
+		[ -n "$quiet" ] || say "No UEFI in either boot slot; nothing to keep."
+		return 0
+	fi
 	idx=$(esp_index) || exit 1
 	visor=no
 	if [ "$idx" != 0 ] && esp_mount ro; then
@@ -205,11 +218,7 @@ cmd_keep() {
 		esp_umount
 	fi
 	if [ "$visor" = no ]; then
-		say "No UEFI installed; nothing to keep."
-		return 0
-	fi
-	if [ "$(has_selector _a)" != no ] && [ "$(has_selector _b)" != no ]; then
-		say "UEFI kept: both boot slots still have it."
+		[ -n "$quiet" ] || say "Visor is not on the ESP; nothing to keep."
 		return 0
 	fi
 	( zip_run installer.zip ) >"$WORK/keep.log" 2>&1 || die "could not put the UEFI back: $(tail -n 1 "$WORK/keep.log")"
@@ -232,7 +241,7 @@ next) shift; cmd_next "$*" ;;
 remove-entry) cmd_remove_entry "$2" ;;
 backup-esp) cmd_backup_esp ;;
 install) zip_run installer.zip ;;
-keep) cmd_keep ;;
+keep) cmd_keep "$2" ;;
 uninstall) zip_run uninstall.zip ;;
 uninstall-full) zip_run uninstall-clean.zip ;;
 *) sed -n '11,23s/^# \{0,1\}//p' "$0"; exit 2 ;;
