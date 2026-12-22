@@ -114,7 +114,8 @@ recovery = "d7ce802a8b44f92a36d8c817887f8ff8bce9c1349b33d93dd142bfb2d2bde739"
 [backup]
 efs = ["modemst1", "modemst2", "fsg", "fsc", "persist"]
 # The secure world's own state: restored from an older backup it no longer
-# matches what the secure world keeps itself. piano has no fingerprint.
+# matches what the secure world keeps itself. Fingerprints
+# are not listed here: restoring them is untested.
 data_skipped = ["vendor/tzstorage", "vendor/qtee", "vendor/mitee"]
 
 [wipe]
